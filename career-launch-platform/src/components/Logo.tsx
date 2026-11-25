@@ -9,7 +9,9 @@ import logo from "../assets/images/logo.png";
  * that has a transparent background (192 x 192 px is enough). The emails use
  * their own copy in career-launch-api/src/email-logo.ts.
  */
-export const Logo: React.FC<{ className?: string }> = ({ className = "w-10 h-10" }) => (
+export const Logo: React.FC<{ className?: string }> = ({
+  className = "w-10 h-10",
+}) => (
   <img
     src={logo}
     alt=""

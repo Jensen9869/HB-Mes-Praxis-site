@@ -1,12 +1,6 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import {
-  Menu,
-  X,
-  ArrowUpRight,
-  LayoutDashboard,
-  LogOut,
-} from "lucide-react";
+import { Menu, X, ArrowUpRight, LayoutDashboard, LogOut } from "lucide-react";
 import { BRAND_CONFIG } from "../config/platformConfig";
 import { useSession } from "../lib/useSession";
 import { ThemeToggle } from "./ThemeToggle";

@@ -439,9 +439,7 @@ export const EnrolmentModal: React.FC<EnrolmentModalProps> = ({
                   <span className="text-slate-900">{plan.months} months</span>
                 </div>
                 <div className="flex items-center justify-between text-sm pt-2 border-t border-slate-200 font-bold">
-                  <span className="text-ink">
-                    Total Programme Fee (USD):
-                  </span>
+                  <span className="text-ink">Total Programme Fee (USD):</span>
                   <span className="text-lg text-accent-ink tabular-nums">
                     {usd(isUpfront ? plan.upfront : plan.total)}
                     {isUpfront && (
