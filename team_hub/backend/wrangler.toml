@@ -1,0 +1,41 @@
+name = "teamhub-backend"
+main = "src/worker.ts"
+compatibility_date = "2026-08-04"
+compatibility_flags = ["nodejs_compat"]
+account_id = "d67a08ee1d28e49f2200fe8844a78e47"
+keep_vars = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "teamhub-production"
+database_id = "517d306e-2d71-48dd-98d3-2e38b9af2625"
+
+[triggers]
+crons = ["0 3 * * *", "*/1 * * * *"]
+
+[vars]
+NODE_ENV = "production"
+API_PREFIX = "/api/v1"
+PORT = "8787"
+TRUST_PROXY = "1"
+DB_PROVIDER = "d1"
+STORAGE_PROVIDER = "r2"
+UPLOAD_DIR = "uploads"
+MAX_FILE_SIZE_MB = "15"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+
+[alias]
+"better-sqlite3" = "./src/shims/noop.js"
+"dotenv/config" = "./src/shims/dotenv.js"
+"body-parser" = "./src/shims/body-parser.js"
+"pino" = "./src/shims/pino.js"
+"pino-http" = "./src/shims/pino-http.js"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "teamhub-media"

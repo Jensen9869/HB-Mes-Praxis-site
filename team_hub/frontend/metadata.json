@@ -1,0 +1,6 @@
+{
+  "name": "BM TeamHub",
+  "description": "The official team management platform for BirthdayMessaging, connecting exceptional teams, groups, people, and leadership.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

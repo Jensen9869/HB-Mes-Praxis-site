@@ -1,0 +1,122 @@
+import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { usePageTitle } from '../../hooks/usePageTitle';
+import { authApi } from '../../api/auth.api';
+import { Button } from '../../components/ui/Button';
+import { Mail, AlertCircle, CheckCircle2, Home, KeyRound } from 'lucide-react';
+
+export const ForgotPasswordPage: React.FC = () => {
+  usePageTitle('Forgot Password');
+  const [email, setEmail] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim()) {
+      setLocalError('Enter the email address associated with your administrator account.');
+      return;
+    }
+    setLocalError(null);
+    setIsSubmitting(true);
+    try {
+      await authApi.forgotPassword(email.trim());
+      setSubmitted(true);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#0f172a] text-white flex flex-col justify-between py-12 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-md mx-auto w-full flex items-center justify-between">
+        <Link to="/" className="inline-flex items-center gap-2 text-xs text-slate-400 hover:text-white transition-colors">
+          <Home className="w-4 h-4" />
+          <span>Back To Home</span>
+        </Link>
+      </div>
+
+      <div className="max-w-md mx-auto w-full space-y-8 bg-slate-800/90 border border-slate-700 p-8 rounded-3xl shadow-2xl">
+        <div className="text-center space-y-2">
+          <div className="w-12 h-12 rounded-2xl bg-orange-500/10 text-[#ea580c] flex items-center justify-center mx-auto border border-orange-500/20">
+            <KeyRound className="w-6 h-6" />
+          </div>
+          <h2 className="text-2xl font-extrabold tracking-tight text-white">
+            Reset Your Password
+          </h2>
+          <p className="text-xs text-slate-400">
+            Enter the email address for your administrator account and we will send you a secure reset link.
+          </p>
+        </div>
+
+        {submitted ? (
+          <div className="space-y-4">
+            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs flex items-start gap-2.5">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                If an account exists for that address, a password reset link has been emailed to it.
+                The link expires in 1 hour and can only be used once.
+              </span>
+            </div>
+            <div className="flex items-center justify-center">
+              <Link to="/admin/login" className="text-xs text-[#ea580c] hover:text-orange-400 transition-colors">
+                Return to sign in
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {localError && (
+              <div className="p-3.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs flex items-center gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{localError}</span>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+                Email Address
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="email"
+                  required
+                  autoFocus
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Email"
+                  className="w-full pl-10 pr-4 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#ea580c]"
+                />
+              </div>
+            </div>
+
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              disabled={isSubmitting}
+              className="w-full py-3 mt-2"
+              icon={<KeyRound className="w-4 h-4" />}
+            >
+              {isSubmitting ? 'Sending...' : 'Send Reset Link'}
+            </Button>
+
+            <div className="flex items-center justify-center">
+              <Link to="/admin/login"               className="text-xs text-slate-500 hover:text-slate-300 transition-colors">
+                Remembered your password? Sign in
+              </Link>
+            </div>
+          </form>
+        )}
+      </div>
+
+      <div className="text-center text-xs text-slate-600">
+        &copy; {new Date().getFullYear()} BirthdayMessaging. Authorized internal access only.
+      </div>
+    </div>
+  );
+};

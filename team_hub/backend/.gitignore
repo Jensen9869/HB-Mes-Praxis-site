@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+coverage/
+
+# Environment - never commit real secrets
+.env
+.env.local
+.env.*.local
+.env.production
+
+# Logs
+*.log
+logs/
+
+# Docker / deployment artifacts
+data/
+certs/
+backups/
+
+# Local file uploads (binary files are not committed)
+uploads/*
+!uploads/.gitkeep
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+Thumbs.db
+
+# Testing
+.tmp/
