@@ -1,0 +1,10 @@
+.git
+.gitignore
+.env
+.venv
+README.md
+sites
+logs
+db-data
+node_modules
+

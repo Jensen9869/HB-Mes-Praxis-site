@@ -1,0 +1,203 @@
+name: erpnext
+
+x-erpnext-image: &erpnext-image
+  image: local/erpnext-hrms:${ERP_VERSION:-v15.100.0}
+  build:
+    context: .
+    dockerfile: Dockerfile
+    args:
+      ERP_VERSION: ${ERP_VERSION:-v15.100.0}
+      HRMS_VERSION: ${HRMS_VERSION:-version-15}
+
+x-backend-env: &backend-env
+  DB_HOST: ${DB_HOST:-db}
+  DB_PORT: ${DB_PORT:-3306}
+  MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+  MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+  REDIS_CACHE: ${REDIS_CACHE:-redis-cache:6379}
+  REDIS_QUEUE: ${REDIS_QUEUE:-redis-queue:6379}
+  REDIS_SOCKETIO: ${REDIS_SOCKETIO:-redis-queue:6379}
+  SOCKETIO_PORT: ${SOCKETIO_PORT:-9000}
+
+x-backend-volumes: &backend-volumes
+  - sites:/home/frappe/frappe-bench/sites
+  - sites-assets:/home/frappe/frappe-bench/sites/assets
+  - logs:/home/frappe/frappe-bench/logs
+
+services:
+  backend:
+    <<: *erpnext-image
+    depends_on:
+      create-site:
+        condition: service_completed_successfully
+    environment:
+      <<: *backend-env
+    volumes: *backend-volumes
+    restart: unless-stopped
+
+  configurator:
+    <<: *erpnext-image
+    entrypoint:
+      - bash
+      - -c
+      - |
+        bench build
+        exec /opt/erpnext-bootstrap/init-config.sh
+    environment:
+      <<: *backend-env
+    volumes: *backend-volumes
+    restart: "no"
+
+  create-site:
+    <<: *erpnext-image
+    depends_on:
+      configurator:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis-cache:
+        condition: service_started
+      redis-queue:
+        condition: service_started
+    entrypoint:
+      - bash
+      - /opt/erpnext-bootstrap/create-site.sh
+    environment:
+      <<: *backend-env
+      SITE_NAME: ${SITE_NAME}
+      SITE_DB_NAME: ${SITE_DB_NAME}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      SITE_HOST_NAME: ${SITE_HOST_NAME:-}
+      ALLOW_CORS: ${ALLOW_CORS:-}
+    volumes: *backend-volumes
+    restart: "no"
+
+  db:
+    image: mariadb:10.6
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --skip-innodb-read-only-compressed
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mysqladmin ping -h localhost --password=${DB_ROOT_PASSWORD}
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes:
+      - db-data:/var/lib/mysql
+    restart: unless-stopped
+
+  frontend:
+    <<: *erpnext-image
+    depends_on:
+      backend:
+        condition: service_started
+      websocket:
+        condition: service_started
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$${FRAPPE_SITE_NAME_HEADER:-}" ]; then
+          export FRAPPE_SITE_NAME_HEADER="$${FRAPPE_SITE_NAME_HEADER}"
+        elif [ -n "$${SITE_NAME:-}" ]; then
+          export FRAPPE_SITE_NAME_HEADER="$${SITE_NAME}"
+        else
+          echo "SITE_NAME or FRAPPE_SITE_NAME_HEADER must be set" >&2
+          exit 1
+        fi
+        exec nginx-entrypoint.sh
+    environment:
+      BACKEND: backend:8000
+      SITE_NAME: ${SITE_NAME}
+      SOCKETIO: websocket:${SOCKETIO_PORT:-9000}
+      UPSTREAM_REAL_IP_ADDRESS: 127.0.0.1
+      UPSTREAM_REAL_IP_HEADER: X-Forwarded-For
+      UPSTREAM_REAL_IP_RECURSIVE: "off"
+      PROXY_READ_TIMEOUT: 120
+      CLIENT_MAX_BODY_SIZE: 50m
+    ports:
+      - ${HTTP_PORT:-18080}:8080
+    volumes: *backend-volumes
+    restart: unless-stopped
+
+  queue-short:
+    <<: *erpnext-image
+    depends_on:
+      create-site:
+        condition: service_completed_successfully
+    command:
+      - bench
+      - worker
+      - --queue
+      - short,default
+    environment:
+      FRAPPE_REDIS_CACHE: redis://${REDIS_CACHE:-redis-cache:6379}
+      FRAPPE_REDIS_QUEUE: redis://${REDIS_QUEUE:-redis-queue:6379}
+    volumes: *backend-volumes
+    restart: unless-stopped
+
+  queue-long:
+    <<: *erpnext-image
+    depends_on:
+      create-site:
+        condition: service_completed_successfully
+    command:
+      - bench
+      - worker
+      - --queue
+      - long,default,short
+    environment:
+      FRAPPE_REDIS_CACHE: redis://${REDIS_CACHE:-redis-cache:6379}
+      FRAPPE_REDIS_QUEUE: redis://${REDIS_QUEUE:-redis-queue:6379}
+    volumes: *backend-volumes
+    restart: unless-stopped
+
+  redis-cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  redis-queue:
+    image: redis:7-alpine
+    volumes:
+      - redis-queue-data:/data
+    restart: unless-stopped
+
+  scheduler:
+    <<: *erpnext-image
+    depends_on:
+      create-site:
+        condition: service_completed_successfully
+    command:
+      - bench
+      - schedule
+    volumes: *backend-volumes
+    restart: unless-stopped
+
+  websocket:
+    <<: *erpnext-image
+    depends_on:
+      create-site:
+        condition: service_completed_successfully
+    command:
+      - node
+      - /home/frappe/frappe-bench/apps/frappe/socketio.js
+    environment:
+      FRAPPE_REDIS_CACHE: redis://${REDIS_CACHE:-redis-cache:6379}
+      FRAPPE_REDIS_QUEUE: redis://${REDIS_QUEUE:-redis-queue:6379}
+      SOCKETIO_PORT: ${SOCKETIO_PORT:-9000}
+    volumes: *backend-volumes
+    restart: unless-stopped
+
+volumes:
+  db-data:
+  redis-queue-data:
+  sites:
+  sites-assets:
+  logs:
