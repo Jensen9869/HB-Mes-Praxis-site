@@ -13,7 +13,7 @@ type Me = {
     id: string; programme: string; track: string | null; status: Status; billing: string; created_at: string; approved_at: string | null;
     mentor_name: string | null; mentor_email: string | null;
   }[];
-  payments: { id: string; amount: number; currency: string; status: string; paid_at: string; programme: string }[];
+  payments: { id: string; amount: number; refunded_amount?: number; currency: string; status: string; paid_at: string; programme: string }[];
   updates: { id: string; body: string; created_at: string; programme: string }[];
   mentoring: { id: string; programme: string; track: string | null; status: Status; full_name: string; email: string }[];
   isMentor: boolean;
@@ -264,7 +264,11 @@ function Payments({ payments }: { payments: Me["payments"] }) {
                 <tr key={p.id}>
                   <td className="px-5 sm:px-6 py-3 whitespace-nowrap">{fmtDate(p.paid_at)}</td>
                   <td className="px-3 py-3">{programmeLabel(p.programme)}</td>
-                  <td className="px-3 py-3 text-right font-semibold text-ink tabular-nums whitespace-nowrap">{money(p.amount, p.currency)}</td>
+                  <td className="px-3 py-3 text-right font-semibold text-ink tabular-nums whitespace-nowrap">
+                    {money(p.amount, p.currency)}
+                    {p.status === "refunded" && <span className="block text-xs font-medium text-slate-500">Refunded</span>}
+                    {p.status === "partially_refunded" && <span className="block text-xs font-medium text-slate-500">{money(p.refunded_amount ?? 0, p.currency)} refunded</span>}
+                  </td>
                   <td className="px-5 sm:px-6 py-3 text-right">
                     <a href={apiUrl(`/api/me/receipts/${p.id}`)} target="_blank" rel="noopener" className="inline-flex items-center gap-1 text-accent-ink font-semibold">
                       <FileText className="w-3.5 h-3.5" /> View

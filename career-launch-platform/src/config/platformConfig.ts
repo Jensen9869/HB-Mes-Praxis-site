@@ -378,7 +378,7 @@ export const FAQS = [
   {
     question: "What happens if my plans change?",
     answer:
-      "Monthly plans can be stopped at any time and no further instalments are taken; instalments already paid are not refunded. Upfront payments are not refunded once the programme has started. You keep your 14-day statutory cancellation right. Full details are in our Refund and Cancellation Policy linked in the footer.",
+      "Monthly plans can be stopped at any time and no further instalments are taken; instalments already paid are not refunded. If you paid upfront and withdraw part-way, we keep the standard monthly price for each month you have started and refund the rest. You keep your 14-day statutory cancellation right. Full details are in our Refund and Cancellation Policy linked in the footer.",
   },
   {
     question: "I'm outside the country — can I still join?",

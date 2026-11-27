@@ -8,8 +8,7 @@
 		{
 			"binding": "career_launch_db",
 			"database_name": "career-launch-db",
-			"database_id": "7c7d9e54-407d-47e6-99ae-3c3bbcb6f97f",
-			"remote": true
+			"database_id": "7c7d9e54-407d-47e6-99ae-3c3bbcb6f97f"
 		}
 	],
 	"compatibility_flags": [

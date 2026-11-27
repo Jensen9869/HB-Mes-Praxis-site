@@ -93,9 +93,9 @@ export const EnrolmentModal: React.FC<EnrolmentModalProps> = ({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          fullName,
-          email,
-          institution,
+          fullName: fullName.trim(),
+          email: email.trim().toLowerCase(),
+          institution: institution.trim(),
           graduationYear: gradYear === "Other" ? null : Number(gradYear),
           programme: selectedPlanId,
           track: selectedTrack,
@@ -121,8 +121,11 @@ export const EnrolmentModal: React.FC<EnrolmentModalProps> = ({
     }
   };
 
+  // Closing after a submitted application clears it, so the next open shows the form again.
   const handleReset = () => {
     setIsSubmitted(false);
+    setSubmitError("");
+    setPayUrl("");
     onClose();
   };
 
@@ -193,7 +196,7 @@ export const EnrolmentModal: React.FC<EnrolmentModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleReset}
             className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors"
             aria-label="Close enrolment modal"
           >

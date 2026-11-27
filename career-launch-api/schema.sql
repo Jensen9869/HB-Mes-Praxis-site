@@ -1,54 +1,99 @@
-CREATE TABLE users (
+-- Full current schema of career-launch-db, for a NEW or LOCAL database only:
+--   npx wrangler d1 execute career-launch-db --local --file=schema.sql
+-- The live database already has all of this (it was built up from the schema-*.sql files,
+-- which are kept for the record). Do NOT run this file with --remote.
+-- When a new schema-*.sql migration is added, add the same change here too.
+
+CREATE TABLE IF NOT EXISTS users (
     id                  TEXT    PRIMARY KEY,
     email               TEXT    UNIQUE  NOT NULL,
     full_name           TEXT            NOT NULL,
     institution         TEXT,
     graduation_year     INTEGER,
-    created_at           TEXT    DEFAULT (datetime('now'))
+    created_at          TEXT    DEFAULT (datetime('now'))
 );
 
-CREATE TABLE enrolments (
+CREATE TABLE IF NOT EXISTS enrolments (
     id                          TEXT    PRIMARY KEY,
-    user_id                     TEXT    NOT NULL        REFERENCES users(id),
-    programme                   TEXT    NOT NULL,
-    track                       TEXT,
+    user_id                     TEXT    NOT NULL    REFERENCES users(id),
+    programme                   TEXT    NOT NULL,   -- apprenticeship | mentorship-6mo | mentorship-3mo
+    track                       TEXT,               -- swe | hr | undecided
     status                      TEXT    NOT NULL    DEFAULT 'awaiting_payment',
+    billing                     TEXT    NOT NULL    DEFAULT 'monthly',  -- monthly | upfront
     provider                    TEXT,
     provider_customer_id        TEXT,
     provider_subscription_id    TEXT,
     created_at                  TEXT    DEFAULT (datetime('now')),
-    approved_at                 TEXT
+    approved_at                 TEXT,
+    mentor_id                   TEXT    REFERENCES mentors(id)
 );
+CREATE INDEX IF NOT EXISTS enrolments_mentor ON enrolments(mentor_id);
 
-CREATE TABLE payments (
-    id                      TEXT    PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS payments (
+    id                      TEXT    PRIMARY KEY,    -- PayPal sale id
     enrolment_id            TEXT    NOT NULL    REFERENCES  enrolments(id),
     provider_invoice_id     TEXT,
-    amount                  INTEGER NOT NULL,
+    amount                  INTEGER NOT NULL,       -- cents
     currency                TEXT    NOT NULL,
-    status                  TEXT    NOT NULL,
-    paid_at                 TEXT
+    status                  TEXT    NOT NULL,       -- paid | partially_refunded | refunded | refund_failed
+    paid_at                 TEXT,
+    refunded_at             TEXT,
+    refund_id               TEXT,                   -- PayPal refund ids, comma-separated
+    refund_error            TEXT,
+    refunded_amount         INTEGER NOT NULL DEFAULT 0  -- cents refunded so far
 );
 
-CREATE TABLE admins (
+CREATE TABLE IF NOT EXISTS admins (
     id              TEXT    PRIMARY KEY,
     email           TEXT    UNIQUE  NOT NULL,
     password_hash   TEXT    NOT NULL,
     created_at      TEXT    DEFAULT (datetime('now'))
 );
 
-CREATE TABLE login_tokens (
+CREATE TABLE IF NOT EXISTS login_tokens (
     token           TEXT    PRIMARY KEY,
     user_id         TEXT    NOT NULL    REFERENCES users(id),
     expires_at      TEXT    NOT NULL,
     used            INTEGER DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS notes (
+    id                  TEXT    PRIMARY KEY,
+    enrolment_id        TEXT    NOT NULL REFERENCES enrolments(id),
+    body                TEXT    NOT NULL,
+    visible_to_student  INTEGER NOT NULL DEFAULT 0,
+    created_at          TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS notes_enrolment ON notes(enrolment_id);
 
+CREATE TABLE IF NOT EXISTS status_log (
+    id              TEXT    PRIMARY KEY,
+    enrolment_id    TEXT    NOT NULL REFERENCES enrolments(id),
+    from_status     TEXT,
+    to_status       TEXT    NOT NULL,
+    reason          TEXT,
+    actor           TEXT    NOT NULL DEFAULT 'admin',
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS status_log_enrolment ON status_log(enrolment_id);
 
+CREATE TABLE IF NOT EXISTS emails_sent (
+    id              TEXT    PRIMARY KEY,
+    enrolment_id    TEXT    REFERENCES enrolments(id),
+    to_email        TEXT    NOT NULL,
+    subject         TEXT    NOT NULL,
+    body            TEXT    NOT NULL,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
 
-
-
-
-
-
+CREATE TABLE IF NOT EXISTS mentors (
+    id              TEXT    PRIMARY KEY,
+    full_name       TEXT    NOT NULL,
+    email           TEXT    NOT NULL,
+    kind            TEXT    NOT NULL DEFAULT 'staff',       -- staff | student
+    enrolment_id    TEXT    REFERENCES enrolments(id),
+    user_id         TEXT    REFERENCES users(id),
+    active          INTEGER NOT NULL DEFAULT 1,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS mentors_user ON mentors(user_id);

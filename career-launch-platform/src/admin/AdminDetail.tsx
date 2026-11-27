@@ -4,6 +4,7 @@ import { ArrowLeft, Pencil, Trash2, Send, Eye, EyeOff, ExternalLink } from "luci
 import { api, apiUrl } from "../lib/api";
 import { PortalShell, Card, Btn, Field, inputCls, Spinner, ErrorBox } from "../components/PortalShell";
 import { StatusPill } from "../components/StatusPill";
+import { PRICING, type PlanKey } from "../config/platformConfig";
 import { STATUSES, STATUS_LABEL, programmeLabel, trackLabel, billingLabel, fmtDate, money, type Status } from "../lib/labels";
 
 type Detail = {
@@ -12,7 +13,10 @@ type Detail = {
     provider: string | null; provider_subscription_id: string | null; created_at: string; approved_at: string | null;
     full_name: string; email: string; institution: string | null; graduation_year: number | null; user_created_at: string;
   };
-  payments: { id: string; amount: number; currency: string; status: string; paid_at: string; provider_invoice_id: string }[];
+  payments: {
+    id: string; amount: number; currency: string; status: string; paid_at: string; provider_invoice_id: string;
+    refunded_at?: string | null; refund_error?: string | null; refunded_amount?: number; // status: paid | partially_refunded | refunded | refund_failed
+  }[];
   notes: { id: string; body: string; visible_to_student: number; created_at: string }[];
   log: { id: string; from_status: string | null; to_status: string; reason: string | null; actor: string; created_at: string }[];
   emails: { id: string; subject: string; created_at: string }[];
@@ -37,9 +41,9 @@ export default function AdminDetail() {
     load();
   }, [id]);
 
-  const flash = (m: string) => {
+  const flash = (m: string, ms = 2500) => {
     setToast(m);
-    setTimeout(() => setToast(""), 2500);
+    setTimeout(() => setToast(""), ms);
   };
 
   if (err) return <PortalShell area="Admin" wide><ErrorBox>{err}</ErrorBox></PortalShell>;
@@ -65,9 +69,16 @@ export default function AdminDetail() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">
-          <StatusCard d={d} onChanged={() => { load(); flash("Status updated"); }} />
+          {d.payments.some((p) => p.status === "refund_failed") && (
+            <ErrorBox>
+              <strong>Refund failed — needs manual handling.</strong> PayPal did not accept the refund for the payment(s) marked below.
+              Refund them in PayPal; this page updates once PayPal confirms.
+            </ErrorBox>
+          )}
+          <StatusCard d={d} onChanged={(msg, warn) => { load(); flash(msg, warn ? 12000 : 2500); }} />
           <NotesCard d={d} onChanged={load} />
           <EmailCard d={d} onSent={() => { load(); flash("Email sent"); }} />
+          <UpfrontRefundCard d={d} />
           <PaymentsCard payments={d.payments} />
         </div>
         <div className="space-y-6">
@@ -84,13 +95,19 @@ export default function AdminDetail() {
 
 /* ───────────────────────── Status change ───────────────────────── */
 
-function StatusCard({ d, onChanged }: { d: Detail; onChanged: () => void }) {
+function StatusCard({ d, onChanged }: { d: Detail; onChanged: (message: string, warn?: boolean) => void }) {
   const e = d.enrolment;
   const [target, setTarget] = useState<Status | null>(null);
   const [reason, setReason] = useState("");
   const [notify, setNotify] = useState(true);
+  const [refund, setRefund] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+
+  // Refund is offered only when rejecting an application that is still "Paid · under review".
+  const refundable = d.payments.filter((p) => p.status === "paid" || p.status === "refund_failed");
+  const refundableTotal = refundable.reduce((a, p) => a + p.amount, 0);
+  const canRefund = target === "rejected" && e.status === "active" && refundable.length > 0;
 
   const quick: { to: Status; label: string; variant: "primary" | "secondary" | "danger" | "ghost"; show: boolean }[] = [
     { to: "approved", label: "Approve", variant: "primary", show: e.status === "active" },
@@ -104,10 +121,21 @@ function StatusCard({ d, onChanged }: { d: Detail; onChanged: () => void }) {
     setBusy(true);
     setErr("");
     try {
-      await api(`/api/admin/enrolments/${e.id}/status`, { method: "POST", json: { status: target, reason, notify } });
+      const res = await api<{ paypalCancelFailed?: boolean; refund?: { requested: boolean; refunded: number; failed: number } }>(
+        `/api/admin/enrolments/${e.id}/status`,
+        { method: "POST", json: { status: target, reason, notify, refund: canRefund && refund } },
+      );
       setTarget(null);
       setReason("");
-      onChanged();
+      const r = res.refund;
+      if (res.paypalCancelFailed) {
+        onChanged("Status updated — but the PayPal subscription could NOT be cancelled. Cancel it in PayPal (see the note below).", true);
+      } else onChanged(
+        !r?.requested ? "Status updated"
+          : r.failed > 0 ? "Status updated — REFUND FAILED, see the red notice"
+          : r.refunded > 0 ? "Status updated and payment refunded"
+          : "Status updated — no payment to refund",
+      );
     } catch (er) {
       setErr(er instanceof Error ? er.message : "Failed");
     } finally {
@@ -116,6 +144,9 @@ function StatusCard({ d, onChanged }: { d: Detail; onChanged: () => void }) {
   };
 
   const ends = target && ["rejected", "cancelled", "completed"].includes(target);
+  // Upfront payer withdrawing part-way → refunded as if they had paid monthly (shown, not sent to PayPal).
+  const upfront = target === "cancelled" ? upfrontRefund(d) : null;
+  const upfrontDue = !!upfront && upfront.outstanding > 0;
 
   return (
     <Card title="Review">
@@ -143,8 +174,25 @@ function StatusCard({ d, onChanged }: { d: Detail; onChanged: () => void }) {
           </p>
           {ends && e.provider_subscription_id && (
             <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-              The PayPal subscription will be cancelled so no further instalments are taken. Payments already made are <strong>not</strong> refunded automatically — refund in PayPal if required.
+              The PayPal subscription will be cancelled so no further instalments are taken.
+              {!canRefund && !upfrontDue && <> Payments already made are <strong>not</strong> refunded — refund in PayPal if required.</>}
             </p>
+          )}
+          {upfrontDue && (
+            <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              <strong>Upfront payment — refund due if the student is withdrawing.</strong> This is not refunded automatically:
+              refund the amount below by hand in PayPal.
+              <UpfrontRefundBreakdown calc={upfront!} className="mt-2" />
+            </div>
+          )}
+          {canRefund && (
+            <label className="flex items-start gap-2 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2.5">
+              <input type="checkbox" checked={refund} onChange={(ev) => setRefund(ev.target.checked)} className="rounded mt-0.5" />
+              <span>
+                Refund <strong className="text-ink">{money(refundableTotal, refundable[0].currency)}</strong> to the student through PayPal
+                {" "}({refundable.length} payment{refundable.length === 1 ? "" : "s"}). <span className="text-slate-500">This cannot be undone.</span>
+              </span>
+            </label>
           )}
           <Field label={notify ? "Message to the student (included in the email)" : "Internal reason (logged, not sent)"}>
             <textarea value={reason} onChange={(ev) => setReason(ev.target.value)} rows={3} className={inputCls} placeholder="Optional" />
@@ -156,7 +204,7 @@ function StatusCard({ d, onChanged }: { d: Detail; onChanged: () => void }) {
           {err && <p className="text-xs text-rose-600">{err}</p>}
           <div className="flex gap-2">
             <Btn variant={target === "rejected" || target === "cancelled" ? "danger" : "primary"} onClick={confirm} disabled={busy}>
-              {busy ? "Saving…" : `Confirm: ${STATUS_LABEL[target]}`}
+              {busy ? "Saving…" : `Confirm: ${STATUS_LABEL[target]}${canRefund && refund ? " + refund" : ""}`}
             </Btn>
             <Btn variant="ghost" onClick={() => setTarget(null)} disabled={busy}>Back</Btn>
           </div>
@@ -267,10 +315,114 @@ function EmailCard({ d, onSent }: { d: Detail; onSent: () => void }) {
   );
 }
 
+/* ───────────────────────── Upfront withdrawal refund ───────────────────────── */
+
+/** Cents already refunded on a payment (falls back to the status for rows saved before partial refunds existed). */
+const refundedCents = (p: Detail["payments"][number]) => p.refunded_amount ?? (p.status === "refunded" ? p.amount : 0);
+
+type UpfrontCalc = {
+  currency: string; paid: number; paidAt: string; asOf: string; withdrawn: boolean;
+  monthsStarted: number; planMonths: number; monthly: number; used: number;
+  refund: number; alreadyRefunded: number; outstanding: number; coolingOffEnds: string | null;
+};
+
+/**
+ * Refund Policy s.3: an upfront payer who withdraws part-way is treated as if they had paid monthly.
+ * We keep the standard monthly price for every month started (a part month counts as a whole month,
+ * counted from the day the upfront payment was received) and refund the rest. Amounts are in cents.
+ */
+function upfrontRefund(d: Detail): UpfrontCalc | null {
+  const e = d.enrolment;
+  const plan = PRICING[e.programme as PlanKey];
+  if (e.billing !== "upfront" || !plan || d.payments.length === 0) return null;
+  if (!["approved", "cancelled"].includes(e.status)) return null; // under review → Reject refunds in full instead
+
+  const first = d.payments.reduce((a, p) => (p.paid_at < a.paid_at ? p : a));
+  const paid = d.payments.reduce((a, p) => a + p.amount, 0);
+  const alreadyRefunded = d.payments.reduce((a, p) => a + refundedCents(p), 0);
+
+  // Once cancelled, count months up to the day it was cancelled, not today.
+  const cancelledOn = e.status === "cancelled" ? d.log.find((l) => l.to_status === "cancelled")?.created_at : undefined;
+  const start = toDate(first.paid_at);
+  const end = cancelledOn ? toDate(cancelledOn) : new Date();
+
+  let whole = (end.getUTCFullYear() - start.getUTCFullYear()) * 12 + (end.getUTCMonth() - start.getUTCMonth());
+  if (end.getUTCDate() < start.getUTCDate()) whole -= 1;
+  const monthsStarted = Math.min(plan.months, Math.max(1, whole + 1));
+
+  const monthly = Math.round(plan.monthly * 100);
+  const used = monthsStarted * monthly;
+  const refund = Math.max(0, paid - used);
+  const coolingOff = new Date(start.getTime() + 14 * 86400000);
+
+  return {
+    currency: first.currency, paid, paidAt: first.paid_at, asOf: end.toISOString(), withdrawn: !!cancelledOn,
+    monthsStarted, planMonths: plan.months, monthly, used, refund, alreadyRefunded,
+    outstanding: Math.max(0, refund - alreadyRefunded),
+    coolingOffEnds: end < coolingOff ? coolingOff.toISOString() : null,
+  };
+}
+
+/** D1 stores "YYYY-MM-DD HH:MM:SS" (UTC, no zone); PayPal dates are ISO already. */
+function toDate(s: string) {
+  return new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(" ", "T") + "Z");
+}
+
+function UpfrontRefundBreakdown({ calc: c, className = "" }: { calc: UpfrontCalc; className?: string }) {
+  const row = "flex justify-between gap-4 py-1";
+  return (
+    <div className={`text-sm text-slate-700 ${className}`}>
+      <div className={row}><span>Upfront payment received ({fmtDate(c.paidAt)})</span><span className="tabular-nums">{money(c.paid, c.currency)}</span></div>
+      <div className={row}>
+        <span>Months started: {c.monthsStarted} of {c.planMonths} × {money(c.monthly, c.currency)} monthly price</span>
+        <span className="tabular-nums">− {money(c.used, c.currency)}</span>
+      </div>
+      <div className={`${row} border-t border-slate-200 font-semibold text-ink`}>
+        <span>Refund due</span><span className="tabular-nums">{money(c.refund, c.currency)}</span>
+      </div>
+      {c.alreadyRefunded > 0 && (
+        <>
+          <div className={row}><span>Already refunded</span><span className="tabular-nums">− {money(c.alreadyRefunded, c.currency)}</span></div>
+          <div className={`${row} border-t border-slate-200 font-semibold text-ink`}>
+            <span>Still to refund in PayPal</span><span className="tabular-nums">{money(c.outstanding, c.currency)}</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function UpfrontRefundCard({ d }: { d: Detail }) {
+  const c = upfrontRefund(d);
+  if (!c) return null;
+  return (
+    <Card title={c.withdrawn ? "Refund for withdrawal (upfront payment)" : "Refund if the student withdraws today (upfront payment)"}>
+      <UpfrontRefundBreakdown calc={c} />
+      <p className="text-xs text-slate-500 mt-3">
+        {c.withdrawn ? `Calculated to the day the enrolment was cancelled (${fmtDate(c.asOf)}). ` : ""}
+        Treated as if the student had paid monthly: the standard monthly price is kept for each month started (a part month counts as a full month,
+        counted from the payment date) and the rest is refunded.{" "}
+        {c.refund === 0
+          ? "The months started cost as much as, or more than, the upfront payment, so no refund is due."
+          : c.outstanding > 0
+            ? "Refunds are not sent automatically — refund this amount in PayPal (open the payment → Refund → enter the amount). This page updates once PayPal confirms."
+            : "This has been refunded in full."}
+      </p>
+      {c.coolingOffEnds && (
+        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-3">
+          Still inside the 14-day cancellation period (until {fmtDate(c.coolingOffEnds)}). If the student cancels under that right, section 1 of the
+          Refund Policy applies instead and the refund may be higher.
+        </p>
+      )}
+    </Card>
+  );
+}
+
 /* ───────────────────────── Payments ───────────────────────── */
 
 function PaymentsCard({ payments }: { payments: Detail["payments"] }) {
-  const total = payments.reduce((a, p) => a + p.amount, 0);
+  // Refunded payments no longer count towards the total.
+  const total = payments.reduce((a, p) => a + p.amount - refundedCents(p), 0);
   return (
     <Card title="Payments" action={<span className="text-sm font-bold text-ink tabular-nums">{money(total)} total</span>}>
       {payments.length === 0 ? (
@@ -279,7 +431,7 @@ function PaymentsCard({ payments }: { payments: Detail["payments"] }) {
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs uppercase tracking-wider text-slate-500 border-b border-slate-100">
-              <th className="py-2 font-semibold">Date</th><th className="py-2 font-semibold">PayPal ref</th><th className="py-2 font-semibold text-right">Amount</th>
+              <th className="py-2 font-semibold">Date</th><th className="py-2 font-semibold">PayPal ref</th><th className="py-2 font-semibold">Status</th><th className="py-2 font-semibold text-right">Amount</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -287,7 +439,18 @@ function PaymentsCard({ payments }: { payments: Detail["payments"] }) {
               <tr key={p.id}>
                 <td className="py-2.5 whitespace-nowrap">{fmtDate(p.paid_at, true)}</td>
                 <td className="py-2.5 font-mono text-xs text-slate-500">{p.provider_invoice_id}</td>
-                <td className="py-2.5 text-right font-semibold text-ink tabular-nums">{money(p.amount, p.currency)}</td>
+                <td className="py-2.5 text-xs">
+                  {p.status === "refunded" ? (
+                    <span className="text-slate-600">Refunded{p.refunded_at ? ` · ${fmtDate(p.refunded_at)}` : ""}</span>
+                  ) : p.status === "partially_refunded" ? (
+                    <span className="text-slate-600">{money(refundedCents(p), p.currency)} refunded{p.refunded_at ? ` · ${fmtDate(p.refunded_at)}` : ""}</span>
+                  ) : p.status === "refund_failed" ? (
+                    <span className="font-semibold text-rose-600" title={p.refund_error ?? undefined}>Refund failed — refund in PayPal</span>
+                  ) : (
+                    <span className="text-emerald-700">Paid</span>
+                  )}
+                </td>
+                <td className={`py-2.5 text-right font-semibold tabular-nums ${p.status === "refunded" ? "text-slate-400 line-through" : "text-ink"}`}>{money(p.amount, p.currency)}</td>
               </tr>
             ))}
           </tbody>

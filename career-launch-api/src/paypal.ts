@@ -172,6 +172,19 @@ export async function cancelSubscription(
   );
 }
 
+/**
+ * Refund one subscription payment in full.
+ * `saleId` is the PayPal sale id we store as payments.id when the payment arrives.
+ * PayPal itself refuses to refund more than was paid, so a repeat call cannot double-refund.
+ */
+export async function refundSale(base: string, token: string, saleId: string) {
+  const refund = await paypalFetch(base, token, `/v1/payments/sale/${saleId}/refund`, {
+    method: "POST",
+    body: "{}", // empty body = full refund
+  });
+  return { refundId: String(refund?.id ?? ""), state: String(refund?.state ?? "") };
+}
+
 export async function verifyWebhook(
   base: string,
   token: string,

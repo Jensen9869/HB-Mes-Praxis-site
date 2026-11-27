@@ -11,7 +11,7 @@ import {
 } from "./email-templates";
 import { randomToken, createSession } from "./auth";
 import { paypalToken, createSubscription, verifyWebhook } from "./paypal";
-import { programmeLabel } from "./labels";
+import { programmeLabel, PROGRAMME_LABELS, TRACK_LABEL } from "./labels";
 import { me } from "./me";
 import { admin } from "./admin";
 import { setCookie, deleteCookie } from "hono/cookie";
@@ -56,6 +56,10 @@ const logStatus = (
     )
     .bind(crypto.randomUUID(), toStatus, reason ?? null, actor, enrolmentId, toStatus)
     .run();
+
+/** Emails are matched without regard to capitals or stray spaces ("Sam@X.com " = "sam@x.com"). */
+const normEmail = (s: unknown) => String(s ?? "").trim().toLowerCase();
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -112,9 +116,20 @@ app.post("/api/enrolment", async (c) => {
     billing?: Billing;
   }>();
 
+  b.fullName = String(b.fullName ?? "").trim().slice(0, 200);
+  b.email = normEmail(b.email);
   if (!b.fullName || !b.email || !b.programme) {
     return c.json({ error: "fullName, email, and programme are required" }, 400);
   }
+  if (!EMAIL_RE.test(b.email) || b.email.length > 254) {
+    return c.json({ error: "Please enter a valid email address" }, 400);
+  }
+  if (!(b.programme in PROGRAMME_LABELS)) {
+    return c.json({ error: "Unknown programme" }, 400);
+  }
+  if (b.track && !(b.track in TRACK_LABEL)) b.track = undefined;
+  b.institution = b.institution ? String(b.institution).trim().slice(0, 200) : undefined;
+  if (!Number.isInteger(b.graduationYear)) b.graduationYear = undefined;
 
   const billing: Billing = b.billing === "upfront" ? "upfront" : "monthly";
   const db = c.env.career_launch_db;
@@ -136,7 +151,10 @@ app.post("/api/enrolment", async (c) => {
     }).catch((err) => console.error("application email failed", err));
   };
 
-  let user = await db.prepare("SELECT id FROM users WHERE email= ?").bind(b.email).first<{ id: string }>();
+  let user = await db
+    .prepare("SELECT id FROM users WHERE lower(email) = ? ORDER BY created_at LIMIT 1")
+    .bind(b.email)
+    .first<{ id: string }>();
 
   if (!user) {
     user = { id: crypto.randomUUID() };
@@ -176,14 +194,14 @@ app.post("/api/enrolment", async (c) => {
 });
 
 app.post("/api/auth/magic-link", async (c) => {
-  const { email } = await c.req.json<{ email: string }>();
+  const email = normEmail((await c.req.json<{ email: string }>()).email);
   if (!email) return c.json({ error: "email required" }, 400);
 
   const db = c.env.career_launch_db;
   const user = await db
-    .prepare("SELECT id, full_name FROM users WHERE email = ?")
+    .prepare("SELECT id, full_name, email FROM users WHERE lower(email) = ? ORDER BY created_at LIMIT 1")
     .bind(email)
-    .first<{ id: string; full_name: string }>();
+    .first<{ id: string; full_name: string; email: string }>();
 
   if (user) {
     const token = randomToken();
@@ -196,7 +214,7 @@ app.post("/api/auth/magic-link", async (c) => {
     const link = `${APP_URL}/api/auth/verify?token=${token}`;
     try {
       await sendEmail(c.env, {
-        to: email,
+        to: user.email,
         subject: "Your sign-in link — Career Launch Platform",
         html: magicLinkEmail({ fullName: user.full_name, link }),
       });
@@ -296,14 +314,16 @@ app.post("/api/webhooks/paypal", async (c) => {
 
   switch (event.event_type) {
     case "BILLING.SUBSCRIPTION.ACTIVATED": {
-      const enrolmentId = r.custom_id as string;
+      const enrolmentId = r.custom_id as string | undefined;
+      if (!enrolmentId) break; // not one of our subscriptions
       await logStatus(db, enrolmentId, "active", "paypal", "Subscription activated");
-      await db
+      const activated = await db
         .prepare(
           "UPDATE enrolments SET status = 'active', provider_subscription_id = ? WHERE id = ? AND status = 'awaiting_payment' ",
         )
         .bind(r.id, enrolmentId)
         .run();
+      if (!activated.meta.changes) break; // PayPal re-sent the event → do not welcome twice
 
       const row = await findEnrollee(db, enrolmentId);
       if (row) {
@@ -320,11 +340,25 @@ app.post("/api/webhooks/paypal", async (c) => {
       // Monthly charge succeeded. Sale id is the primary key, so PayPal re-deliveries are ignored.
       const subId = r.billing_agreement_id as string | undefined;
       if (!subId) break;
-      const enr = await db
-        .prepare("SELECT id FROM enrolments WHERE provider_subscription_id = ?")
+      let enr = await db
+        .prepare("SELECT id, status FROM enrolments WHERE provider_subscription_id = ?")
         .bind(subId)
-        .first<{ id: string }>();
-      if (!enr) break;
+        .first<{ id: string; status: string }>();
+      if (!enr && r.custom) {
+        // The student opened "Pay now" twice and paid on the older page: that subscription's id
+        // was overwritten, but PayPal still tells us which enrolment it belongs to.
+        enr = await db
+          .prepare("SELECT id, status FROM enrolments WHERE id = ?")
+          .bind(String(r.custom))
+          .first<{ id: string; status: string }>();
+        if (enr) {
+          await db.prepare("UPDATE enrolments SET provider_subscription_id = ? WHERE id = ?").bind(subId, enr.id).run();
+        }
+      }
+      if (!enr) {
+        console.error("paypal sale for an unknown subscription", r.id, subId);
+        break;
+      }
 
       const amount = Math.round(parseFloat(r.amount.total) * 100);
       const inserted = await db
@@ -334,6 +368,19 @@ app.post("/api/webhooks/paypal", async (c) => {
         .bind(r.id, enr.id, r.id, amount, r.amount.currency, "paid", r.create_time)
         .run();
       if (!inserted.meta.changes) break;
+
+      // A failed instalment has now been paid → put the enrolment back where it was before it failed.
+      if (enr.status === "payment_failed") {
+        const before = await db
+          .prepare(
+            "SELECT from_status FROM status_log WHERE enrolment_id = ? AND to_status = 'payment_failed' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+          )
+          .bind(enr.id)
+          .first<{ from_status: string | null }>();
+        const back = before?.from_status === "approved" ? "approved" : "active";
+        await logStatus(db, enr.id, back, "paypal", "Payment received after a failed instalment");
+        await db.prepare("UPDATE enrolments SET status = ? WHERE id = ? AND status = 'payment_failed'").bind(back, enr.id).run();
+      }
 
       const row = await findEnrollee(db, enr.id);
       if (row) {
@@ -351,9 +398,34 @@ app.post("/api/webhooks/paypal", async (c) => {
       break;
     }
 
+    case "PAYMENT.SALE.REFUNDED": {
+      // A refund went through (from the admin panel, or made by hand in PayPal — which may be partial).
+      const saleId = r.sale_id as string | undefined;
+      if (!saleId) break;
+      const pay = await db
+        .prepare("SELECT amount, refunded_amount, refund_id FROM payments WHERE id = ?")
+        .bind(saleId)
+        .first<{ amount: number; refunded_amount: number; refund_id: string | null }>();
+      if (!pay) break;
+      const refundId = String(r.id ?? "");
+      const seen = (pay.refund_id ?? "").split(",").filter(Boolean);
+      if (refundId && seen.includes(refundId)) break; // already recorded (admin panel refund, or PayPal re-sent the event)
+      // PayPal sends the refunded amount as a negative total, e.g. "-97.00". No amount → treat as a full refund.
+      const cents = Math.round(Math.abs(parseFloat(r.amount?.total ?? "")) * 100);
+      const refunded = Math.min(pay.amount, pay.refunded_amount + (Number.isFinite(cents) && cents > 0 ? cents : pay.amount));
+      if (refundId) seen.push(refundId);
+      await db
+        .prepare(
+          "UPDATE payments SET status = ?, refunded_amount = ?, refunded_at = datetime('now'), refund_id = ?, refund_error = NULL WHERE id = ?",
+        )
+        .bind(refunded >= pay.amount ? "refunded" : "partially_refunded", refunded, seen.join(",") || null, saleId)
+        .run();
+      break;
+    }
+
     case "BILLING.SUBSCRIPTION.PAYMENT.FAILED": {
       const enr = await db
-        .prepare("SELECT id FROM enrolments WHERE provider_subscription_id = ? AND status = 'active'")
+        .prepare("SELECT id FROM enrolments WHERE provider_subscription_id = ? AND status IN ('active', 'approved')")
         .bind(r.id)
         .first<{ id: string }>();
       if (!enr) break;
@@ -374,11 +446,23 @@ app.post("/api/webhooks/paypal", async (c) => {
     case "BILLING.SUBSCRIPTION.CANCELLED":
     case "BILLING.SUBSCRIPTION.SUSPENDED": {
       const enr = await db
-        .prepare("SELECT id FROM enrolments WHERE provider_subscription_id = ? AND status IN ('active', 'payment_failed')")
+        // Also covers approved students who stop a monthly plan themselves in PayPal.
+        // (An upfront plan is paid once and then simply ends, so it is left alone.)
+        .prepare(
+          "SELECT id FROM enrolments WHERE provider_subscription_id = ? AND (status IN ('active', 'payment_failed') OR (status = 'approved' AND billing != 'upfront'))",
+        )
         .bind(r.id)
         .first<{ id: string }>();
       if (!enr) break;
-      await logStatus(db, enr.id, "cancelled", "paypal", event.event_type);
+      await logStatus(
+        db,
+        enr.id,
+        "cancelled",
+        "paypal",
+        event.event_type === "BILLING.SUBSCRIPTION.CANCELLED"
+          ? "PayPal subscription cancelled (by the student in PayPal, or by PayPal)"
+          : "PayPal subscription suspended after failed payments",
+      );
       await db.prepare("UPDATE enrolments SET status = 'cancelled' WHERE id = ?").bind(enr.id).run();
       break;
     }

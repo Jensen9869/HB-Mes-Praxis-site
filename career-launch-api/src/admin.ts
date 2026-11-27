@@ -4,7 +4,7 @@
 import { Hono } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { createSession, readSession } from "./auth";
-import { paypalToken, cancelSubscription } from "./paypal";
+import { paypalToken, cancelSubscription, refundSale } from "./paypal";
 import { sendEmail } from "./email";
 import { statusEmail, customEmail, mentorAssignedEmail, apprenticeAssignedEmail } from "./email-templates";
 import { STATUSES, STATUS_LABEL, TRACK_LABEL, programmeLabel, type Status } from "./labels";
@@ -68,8 +68,8 @@ admin.get("/enrolments", async (c) => {
     SELECT e.id, e.programme, e.track, e.status, e.billing, e.created_at, e.approved_at,
            e.provider_subscription_id, e.user_id,
            u.full_name, u.email, u.institution, u.graduation_year,
-           (SELECT COUNT(*) FROM payments p WHERE p.enrolment_id = e.id) AS paid_count,
-           (SELECT COALESCE(SUM(amount),0) FROM payments p WHERE p.enrolment_id = e.id) AS paid_total
+           (SELECT COUNT(*) FROM payments p WHERE p.enrolment_id = e.id AND p.status != 'refunded') AS paid_count,
+           (SELECT COALESCE(SUM(amount - refunded_amount),0) FROM payments p WHERE p.enrolment_id = e.id) AS paid_total
     FROM enrolments e JOIN users u ON u.id = e.user_id
     ${where.length ? "WHERE " + where.join(" AND ") : ""}
     ORDER BY e.created_at DESC LIMIT 500`;
@@ -226,10 +226,11 @@ admin.post("/enrolments/:id/mentor", async (c) => {
 // ── Status change (any status, logged, optional email) ────────────────────
 admin.post("/enrolments/:id/status", async (c) => {
   const id = c.req.param("id");
-  const { status, reason, notify } = await c.req.json<{
+  const { status, reason, notify, refund } = await c.req.json<{
     status: Status;
     reason?: string;
     notify?: boolean;
+    refund?: boolean; // admin ticked "refund" in the Reject dialog
   }>();
   if (!STATUSES.includes(status)) return c.json({ error: "bad status" }, 400);
 
@@ -249,18 +250,46 @@ admin.post("/enrolments/:id/status", async (c) => {
   if (!row) return c.json({ error: "not found" }, 404);
   if (row.status === status) return c.json({ ok: true, unchanged: true });
 
-  // Stop PayPal charging when the enrolment ends.
   const ends = status === "rejected" || status === "cancelled" || status === "completed";
-  let paypalCancelled = false;
-  if (ends && row.provider_subscription_id) {
-    try {
-      const token = await paypalToken(c.env.PAYPAL_BASE, c.env.PAYPAL_CLIENT_ID, c.env.PAYPAL_CLIENT_SECRET);
-      await cancelSubscription(c.env.PAYPAL_BASE, token, row.provider_subscription_id, `Enrolment ${status} by admin`);
-      paypalCancelled = true;
-    } catch (e) {
-      console.error("paypal cancel failed", e); // already-cancelled subs throw; harmless
+
+  // Refund on reject. Only when rejecting an application that is still
+  // "Paid · under review" (status active) and the admin asked for it.
+  // Each payment is refunded on its own, so one failure does not block the others.
+  const refundResult = { requested: false, refunded: 0, failed: 0, amount: 0, currency: "USD" };
+  if (refund && status === "rejected" && row.status === "active") {
+    refundResult.requested = true;
+    const paid = (
+      await db
+        .prepare("SELECT id, amount, currency FROM payments WHERE enrolment_id = ? AND status IN ('paid','refund_failed')")
+        .bind(id)
+        .all<{ id: string; amount: number; currency: string }>()
+    ).results;
+    let token: string | null = null;
+    for (const pay of paid) {
+      try {
+        token ??= await paypalToken(c.env.PAYPAL_BASE, c.env.PAYPAL_CLIENT_ID, c.env.PAYPAL_CLIENT_SECRET);
+        const r = await refundSale(c.env.PAYPAL_BASE, token, pay.id);
+        await db
+          .prepare("UPDATE payments SET status = 'refunded', refunded_amount = amount, refunded_at = datetime('now'), refund_id = ?, refund_error = NULL WHERE id = ?")
+          .bind(r.refundId, pay.id)
+          .run();
+        refundResult.refunded += 1;
+        refundResult.amount += pay.amount;
+        refundResult.currency = pay.currency;
+      } catch (e) {
+        console.error("paypal refund failed", pay.id, e);
+        await db
+          .prepare("UPDATE payments SET status = 'refund_failed', refund_error = ? WHERE id = ?")
+          .bind(String(e instanceof Error ? e.message : e).slice(0, 500), pay.id)
+          .run();
+        refundResult.failed += 1;
+      }
     }
   }
+  const refundedText =
+    refundResult.refunded > 0
+      ? new Intl.NumberFormat("en", { style: "currency", currency: refundResult.currency }).format(refundResult.amount / 100)
+      : "";
 
   await db.batch([
     db
@@ -270,8 +299,48 @@ admin.post("/enrolments/:id/status", async (c) => {
       .bind(status, status, id),
     db
       .prepare("INSERT INTO status_log (id, enrolment_id, from_status, to_status, reason, actor) VALUES (?,?,?,?,?,'admin')")
-      .bind(crypto.randomUUID(), id, row.status, status, reason ?? null),
+      .bind(
+        crypto.randomUUID(),
+        id,
+        row.status,
+        status,
+        [
+          reason,
+          refundedText && `Refunded ${refundedText}`,
+          refundResult.failed > 0 && `Refund FAILED for ${refundResult.failed} payment(s) — refund manually in PayPal`,
+        ]
+          .filter(Boolean)
+          .join(" · ") || null,
+      ),
   ]);
+
+  // Stop PayPal charging when the enrolment ends. Done after our own status is saved, so the
+  // "subscription cancelled" webhook PayPal sends back finds the enrolment already closed.
+  let paypalCancelled = false;
+  let paypalCancelFailed = false;
+  if (ends && row.provider_subscription_id) {
+    try {
+      const token = await paypalToken(c.env.PAYPAL_BASE, c.env.PAYPAL_CLIENT_ID, c.env.PAYPAL_CLIENT_SECRET);
+      await cancelSubscription(c.env.PAYPAL_BASE, token, row.provider_subscription_id, `Enrolment ${status} by admin`);
+      paypalCancelled = true;
+    } catch (e) {
+      const msg = String(e instanceof Error ? e.message : e);
+      // Already cancelled / expired / never approved by the student → nothing left to stop.
+      const nothingToCancel = /SUBSCRIPTION_STATUS_INVALID|RESOURCE_NOT_FOUND/.test(msg);
+      if (!nothingToCancel) {
+        console.error("paypal cancel failed", e);
+        paypalCancelFailed = true;
+        await db
+          .prepare("INSERT INTO notes (id, enrolment_id, body, visible_to_student) VALUES (?,?,?,0)")
+          .bind(
+            crypto.randomUUID(),
+            id,
+            `PayPal subscription ${row.provider_subscription_id} could NOT be cancelled automatically — cancel it in PayPal, or the student may still be charged.`,
+          )
+          .run();
+      }
+    }
+  }
 
   // Mentorship students: approved → become a mentor; rejected/cancelled → mentor deactivated.
   if (row.programme.startsWith("mentorship") && (status === "rejected" || status === "cancelled")) {
@@ -298,12 +367,18 @@ admin.post("/enrolments/:id/status", async (c) => {
         fullName: row.full_name,
         programme: programmeLabel(row.programme),
         status,
-        message: reason,
+        message: [
+          reason,
+          refundedText &&
+            `We have refunded ${refundedText} to the PayPal account you paid with. PayPal will confirm when it reaches you.`,
+        ]
+          .filter(Boolean)
+          .join("\n\n") || undefined,
       }),
     }).catch((e) => console.error("status email failed", e));
   }
 
-  return c.json({ ok: true, paypalCancelled });
+  return c.json({ ok: true, paypalCancelled, paypalCancelFailed, refund: refundResult });
 });
 
 // ── Notes ─────────────────────────────────────────────────────────────────
@@ -366,13 +441,19 @@ admin.patch("/users/:id", async (c) => {
   return c.json({ ok: true });
 });
 
+// A cell starting with = + - @ is run as a formula by Excel; a leading ' makes it plain text.
+const csvCell = (v: unknown) => {
+  const s = String(v ?? "");
+  return `"${(/^[=+\-@\t\r]/.test(s) ? "'" + s : s).replace(/"/g, '""')}"`;
+};
+
 // ── CSV export ────────────────────────────────────────────────────────────
 admin.get("/export.csv", async (c) => {
   const rows = (
     await c.env.career_launch_db
       .prepare(
         `SELECT u.full_name, u.email, u.institution, u.graduation_year, e.programme, e.track, e.billing, e.status, e.created_at,
-                (SELECT COALESCE(SUM(amount),0) FROM payments p WHERE p.enrolment_id = e.id) AS paid_cents
+                (SELECT COALESCE(SUM(amount - refunded_amount),0) FROM payments p WHERE p.enrolment_id = e.id) AS paid_cents
          FROM enrolments e JOIN users u ON u.id = e.user_id ORDER BY e.created_at DESC`,
       )
       .all<any>()
@@ -381,7 +462,7 @@ admin.get("/export.csv", async (c) => {
     "name,email,institution,graduation_year,programme,track,billing,status,applied,paid_usd",
     ...rows.map((r: any) =>
       [r.full_name, r.email, r.institution, r.graduation_year, r.programme, r.track, r.billing, r.status, r.created_at, (r.paid_cents / 100).toFixed(2)]
-        .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`)
+        .map(csvCell)
         .join(","),
     ),
   ].join("\n");

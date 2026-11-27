@@ -27,6 +27,10 @@ export async function api<T = unknown>(
     body: json !== undefined ? JSON.stringify(json) : undefined,
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string };
+  // Admin session ran out (8 hours) → reload, which shows the admin sign-in page.
+  if (res.status === 401 && path.startsWith("/api/admin/") && !/\/(login|me)$/.test(path)) {
+    window.location.reload();
+  }
   if (!res.ok) throw new ApiError(res.status, data.error || `Request failed (${res.status})`);
   return data as T;
 }

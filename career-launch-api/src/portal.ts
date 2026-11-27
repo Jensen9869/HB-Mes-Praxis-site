@@ -57,7 +57,7 @@ portal.get("/", async (c) => {
   const payments = (
     await db
       .prepare(
-        "SELECT p.amount, p.currency, p.status, p.paid_at, e.programme FROM payments p JOIN enrolments e ON e.id = p.enrolment_id WHERE e.user_id = ? ORDER BY p.paid_at DESC",
+        "SELECT p.amount, p.refunded_amount, p.currency, p.status, p.paid_at, e.programme FROM payments p JOIN enrolments e ON e.id = p.enrolment_id WHERE e.user_id = ? ORDER BY p.paid_at DESC",
       )
       .bind(userId)
       .all<{

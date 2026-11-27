@@ -42,7 +42,7 @@ export const PaymentResultModal: React.FC<Props> = ({ result, onClose }) => {
           </div>
           <p className="text-sm text-slate-600 leading-relaxed">
             {ok
-              ? "Thank you! Your first instalment has been received and your place is being confirmed. A confirmation email is on its way."
+              ? "Thank you! Your payment has been received and your place is being confirmed. A confirmation email is on its way."
               : "No payment was taken. Your application is saved — you can complete payment any time using the link in your email."}
           </p>
           <button
