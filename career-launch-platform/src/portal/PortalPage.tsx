@@ -58,8 +58,8 @@ export default function PortalPage() {
       area="Student Portal"
       right={
         <>
-          <span className="hidden sm:inline text-slate-300">{me.user.email}</span>
-          <Btn variant="ghost" size="sm" onClick={signOut}><LogOut className="w-3.5 h-3.5" /> Sign out</Btn>
+          <span className="hidden lg:inline text-slate-300 truncate max-w-56">{me.user.email}</span>
+          <Btn variant="ghost" size="sm" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> <span className="hidden sm:inline">Sign out</span></Btn>
         </>
       }
     >

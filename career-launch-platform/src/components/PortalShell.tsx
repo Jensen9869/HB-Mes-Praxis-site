@@ -14,18 +14,18 @@ export const PortalShell: React.FC<{
 }> = ({ area, right, wide, children }) => (
   <div className="min-h-screen flex flex-col bg-soft text-body">
     <header className="bg-navy text-white">
-      <div className={`${wide ? "max-w-7xl" : "max-w-5xl"} mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4`}>
-        <Link to="/" className="flex items-center gap-2.5 shrink-0">
+      <div className={`${wide ? "max-w-7xl" : "max-w-5xl"} mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4`}>
+        <Link to="/" className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           <Logo className="w-9 h-9 sm:w-11 sm:h-11" />
-          <span className="font-bold text-base sm:text-lg tracking-tight hidden sm:inline">{BRAND_CONFIG.name}</span>
-          <span className="text-xs font-semibold tracking-wider uppercase text-[#38bdf8] bg-white/10 px-2 py-0.5 rounded-md">
+          <span className="font-bold text-lg tracking-tight hidden lg:inline">{BRAND_CONFIG.name}</span>
+          <span className="text-xs font-semibold tracking-wider uppercase text-[#38bdf8] bg-white/10 px-2 py-0.5 rounded-md whitespace-nowrap">
             {area}
           </span>
         </Link>
-        <div className="flex items-center gap-1.5 sm:gap-3 text-sm [&_button]:whitespace-nowrap">
+        <div className="flex items-center gap-1 sm:gap-3 text-sm whitespace-nowrap [&_button]:whitespace-nowrap">
           <ThemeToggle onNavy />
-          <Link to="/" className="inline-flex items-center gap-1 text-slate-300 hover:text-white whitespace-nowrap">
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" /> <span className="hidden sm:inline">Main site</span>
+          <Link to="/" aria-label="Main site" title="Main site" className="inline-flex items-center gap-1 p-1.5 md:p-0 text-slate-300 hover:text-white whitespace-nowrap">
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" /> <span className="hidden md:inline">Main site</span>
           </Link>
           {right}
         </div>

@@ -41,7 +41,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <header className="sticky top-0 z-40 bg-surface/95 backdrop-blur-md border-b border-slate-200/80 transition-all">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16 sm:h-20 gap-8">
+        <div className="flex items-center justify-between h-16 sm:h-20 gap-3 xl:gap-6">
           {/* Zone 1: Brand */}
           <a
             href="#"
@@ -49,10 +49,10 @@ export const Navbar: React.FC<NavbarProps> = ({
               e.preventDefault();
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
-            className="flex items-center gap-2.5 text-ink hover:text-accent-ink transition-colors whitespace-nowrap shrink-0 group focus-visible:outline-accent"
+            className="flex items-center gap-2.5 text-ink hover:text-accent-ink transition-colors whitespace-nowrap min-w-0 xl:shrink-0 group focus-visible:outline-accent"
           >
             <Logo className="w-9 h-9 sm:w-12 sm:h-12 transition-transform group-hover:scale-105" />
-            <span className="font-bold text-lg sm:text-xl tracking-tight text-ink">
+            <span className="font-bold text-base sm:text-xl tracking-tight text-ink truncate">
               {BRAND_CONFIG.name}
             </span>
           </a>
@@ -60,7 +60,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Zone 2: Desktop nav */}
           <nav
             aria-label="Main Navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-body"
+            className="hidden xl:flex items-center gap-5 2xl:gap-7 text-sm font-medium text-body"
           >
             <button
               onClick={() => handleNavClick("how-it-works")}
@@ -98,9 +98,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </Link>
                 <button
                   onClick={handleSignOut}
+                  aria-label="Sign out"
+                  title="Sign out"
                   className="text-slate-500 hover:text-ink transition-colors whitespace-nowrap cursor-pointer py-1 flex items-center gap-1"
                 >
-                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" /> Sign out
+                  <LogOut className="w-4 h-4 2xl:w-3.5 2xl:h-3.5" aria-hidden="true" />
+                  <span className="hidden 2xl:inline">Sign out</span>
                 </button>
               </>
             ) : (
@@ -118,7 +121,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </nav>
 
           {/* Zone 3: CTA */}
-          <div className="hidden md:flex items-center gap-3 shrink-0">
+          <div className="hidden xl:flex items-center gap-3 shrink-0">
             <ThemeToggle />
             <button
               onClick={onChoosePath}
@@ -129,7 +132,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Mobile hamburger */}
-          <div className="flex md:hidden items-center gap-2">
+          <div className="flex xl:hidden items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -149,7 +152,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       {/* Mobile menu */}
       {mobileMenuOpen && (
-        <div className="md:hidden bg-surface border-b border-slate-200 px-4 pt-3 pb-6 shadow-xl animate-in slide-in-from-top-2 duration-200">
+        <div className="xl:hidden bg-surface border-b border-slate-200 px-4 pt-3 pb-6 shadow-xl animate-in slide-in-from-top-2 duration-200">
           <nav className="flex flex-col gap-3 text-base font-medium text-slate-800">
             <button
               onClick={() => handleNavClick("how-it-works")}

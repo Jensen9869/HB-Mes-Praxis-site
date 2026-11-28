@@ -50,7 +50,7 @@ export default function AdminList({ onSignOut }: { onSignOut: () => void }) {
       right={
         <>
           <a href={apiUrl("/api/admin/export.csv")} className="inline-flex items-center gap-1.5 text-slate-300 hover:text-white">
-            <Download className="w-4 h-4" /> <span className="hidden sm:inline">Export CSV</span>
+            <Download className="w-4 h-4" /> <span className="hidden md:inline">Export CSV</span>
           </a>
           <Btn variant="ghost" size="sm" onClick={signOut}><LogOut className="w-3.5 h-3.5" /> Sign out</Btn>
         </>

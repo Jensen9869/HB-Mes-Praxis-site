@@ -46,6 +46,17 @@
   --color-danger-hover: oklch(51.4% 0.222 16.935);
 }
 
+/* ── Text size for the whole site (home page, portal, admin) ──────────────────
+   100% = the browser's normal size (16px). 110% makes all text, and the spacing
+   around it, 10% larger. Change this one number to make everything bigger or smaller.
+   The legal pages have the same setting at the top of public/legal/legal.css. */
+html {
+  font-size: 110%;
+}
+/* The few fixed-size small labels follow the setting above too. */
+.text-\[10px\] { font-size: 0.625rem; }
+.text-\[11px\] { font-size: 0.6875rem; }
+
 @layer base {
   :root {
     --brand-primary: #ea580c;
