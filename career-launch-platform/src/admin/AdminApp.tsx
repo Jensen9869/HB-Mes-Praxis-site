@@ -6,6 +6,7 @@ import { PortalShell, Card, Btn, Field, inputCls, Spinner } from "../components/
 import AdminList from "./AdminList";
 import AdminDetail from "./AdminDetail";
 import AdminMentors from "./AdminMentors";
+import AdminSubscribers from "./AdminSubscribers";
 
 /** /admin/* — checks the admin cookie once, then renders the routes. */
 export default function AdminApp() {
@@ -25,6 +26,7 @@ export default function AdminApp() {
       <Route index element={<AdminList onSignOut={() => setAuthed(false)} />} />
       <Route path="enrolments/:id" element={<AdminDetail />} />
       <Route path="mentors" element={<AdminMentors onSignOut={() => setAuthed(false)} />} />
+      <Route path="subscribers" element={<AdminSubscribers onSignOut={() => setAuthed(false)} />} />
       <Route path="*" element={<Navigate to="/admin" replace />} />
     </Routes>
   );

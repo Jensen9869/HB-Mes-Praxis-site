@@ -97,3 +97,18 @@ CREATE TABLE IF NOT EXISTS mentors (
     created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS mentors_user ON mentors(user_id);
+
+CREATE TABLE IF NOT EXISTS subscribers (
+    id                  TEXT    PRIMARY KEY,
+    email               TEXT    UNIQUE NOT NULL,
+    first_name          TEXT,
+    last_name           TEXT,
+    status              TEXT    NOT NULL DEFAULT 'subscribed',  -- subscribed | unsubscribed
+    source              TEXT,
+    page                TEXT,
+    token               TEXT    UNIQUE NOT NULL,
+    created_at          TEXT    NOT NULL DEFAULT (datetime('now')),
+    unsubscribed_at     TEXT,
+    unsubscribed_by     TEXT
+);
+CREATE INDEX IF NOT EXISTS subscribers_status ON subscribers(status);

@@ -14,6 +14,7 @@ import { paypalToken, createSubscription, verifyWebhook } from "./paypal";
 import { programmeLabel, PROGRAMME_LABELS, TRACK_LABEL } from "./labels";
 import { me } from "./me";
 import { admin } from "./admin";
+import { subscribersPublic } from "./subscribers";
 import { setCookie, deleteCookie } from "hono/cookie";
 
 type Billing = "monthly" | "upfront";
@@ -95,6 +96,8 @@ const rateLimited = async (c: any, next: any) => {
 app.use("/api/enrolment", rateLimited);
 app.use("/api/auth/magic-link", rateLimited);
 app.use("/api/admin/login", rateLimited);
+// The footer "Unsubscribe" form (typing an email). Personal links (?t=…) are not limited.
+app.use("/api/unsubscribe", (c, next) => (c.req.method === "POST" && !c.req.query("t") ? rateLimited(c, next) : next()));
 
 app.get("/api/health", (c) => c.json({ ok: true }));
 app.get("/api/payments/paypal/return", (c) => c.redirect(`${SITE_URL}/?payment=success`));
@@ -256,6 +259,7 @@ app.get("/api/auth/verify", async (c) => {
 
 app.route("/api/me", me);
 app.route("/api/admin", admin);
+app.route("/api", subscribersPublic); // /api/webhooks/convertbox, /api/unsubscribe
 
 app.get("/api/payments/paypal/start", async (c) => {
   const enrolmentId = c.req.query("enrolment");

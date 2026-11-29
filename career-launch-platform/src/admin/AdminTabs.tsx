@@ -1,7 +1,7 @@
 import React from "react";
 import { Link } from "react-router-dom";
 
-export const AdminTabs: React.FC<{ current: "applications" | "mentors" }> = ({ current }) => {
+export const AdminTabs: React.FC<{ current: "applications" | "mentors" | "subscribers" }> = ({ current }) => {
   const tab = (key: typeof current, to: string, label: string) => (
     <Link
       to={to}
@@ -16,6 +16,7 @@ export const AdminTabs: React.FC<{ current: "applications" | "mentors" }> = ({ c
     <nav className="inline-flex gap-1 p-1 bg-slate-100 rounded-xl mb-5">
       {tab("applications", "/admin", "Applications")}
       {tab("mentors", "/admin/mentors", "Mentors")}
+      {tab("subscribers", "/admin/subscribers", "Subscribers")}
     </nav>
   );
 };

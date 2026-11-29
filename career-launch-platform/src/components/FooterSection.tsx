@@ -1,5 +1,6 @@
 import React from "react";
 import { Logo } from "./Logo";
+import { apiUrl } from "../lib/api";
 import { BRAND_CONFIG } from "../config/platformConfig";
 
 interface FooterSectionProps {
@@ -151,6 +152,16 @@ export const FooterSection: React.FC<FooterSectionProps> = ({
                   className="hover:text-white transition-colors"
                 >
                   Accessibility Statement
+                </a>
+              </li>
+              <li>
+                <a
+                  href={apiUrl("/api/unsubscribe")}
+                  target="_blank"
+                  rel="noopener"
+                  className="hover:text-white transition-colors"
+                >
+                  Unsubscribe from emails
                 </a>
               </li>
             </ul>

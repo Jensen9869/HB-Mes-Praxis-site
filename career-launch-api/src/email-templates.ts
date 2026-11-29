@@ -192,3 +192,13 @@ export const apprenticeAssignedEmail = (a: { mentorName: string; apprenticeName:
     p(`${strong(a.apprenticeName)} (${esc(a.track)}) has been assigned to you as an apprentice.`),
     p(`Their email is <a href="mailto:${esc(a.apprenticeEmail)}" style="color:${PRIMARY};">${esc(a.apprenticeEmail)}</a>. Please reach out within the next few days to arrange your first session.`),
   );
+
+/** Sent once when someone signs up through the pop-up. Carries their personal unsubscribe link. */
+export const subscribedEmail = (a: { firstName?: string | null; unsubscribeLink: string }) =>
+  layout(
+    "You're on the list",
+    `You received this because you subscribed on praxis.birthdaymessaging.io. <a href="${a.unsubscribeLink}" style="color:${PRIMARY};">Unsubscribe</a>`,
+    p(a.firstName ? `Hi ${esc(a.firstName)},` : "Hi,"),
+    p("Thanks for subscribing. We will let you know when new apprenticeship and mentorship places open, and send the occasional practical tip to help you prepare."),
+    p(`Changed your mind? You can <a href="${a.unsubscribeLink}" style="color:${PRIMARY};">unsubscribe here</a> at any time — the same link is at the bottom of every email we send.`),
+  );

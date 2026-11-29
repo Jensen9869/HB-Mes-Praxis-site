@@ -8,6 +8,7 @@ import { paypalToken, cancelSubscription, refundSale } from "./paypal";
 import { sendEmail } from "./email";
 import { statusEmail, customEmail, mentorAssignedEmail, apprenticeAssignedEmail } from "./email-templates";
 import { STATUSES, STATUS_LABEL, TRACK_LABEL, programmeLabel, type Status } from "./labels";
+import { subscribersAdmin } from "./subscribers";
 
 export const admin = new Hono<{ Bindings: Env }>();
 
@@ -22,6 +23,9 @@ admin.use("*", async (c, next) => {
   if (!(await isAdmin(c))) return c.json({ error: "unauthorised" }, 401);
   await next();
 });
+
+// Subscribers (ConvertBox pop-up sign-ups). Mounted here, after the check above, so it is admin-only.
+admin.route("/", subscribersAdmin);
 
 admin.post("/login", async (c) => {
   const { password } = await c.req.json<{ password?: string }>();
