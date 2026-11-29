@@ -1,0 +1,23 @@
+# Search engines and AI assistants may read the public site.
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /portal
+
+# AI crawlers, named so it is clear they are welcome (remove a block to opt out of that one).
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: CCBot
+Allow: /
+Disallow: /admin
+Disallow: /portal
+
+Sitemap: https://praxis.birthdaymessaging.io/sitemap.xml

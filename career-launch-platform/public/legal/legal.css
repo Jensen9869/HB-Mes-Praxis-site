@@ -1,5 +1,5 @@
 /* Text size for the legal pages: keep the same as html{font-size} in src/index.css */
-html{font-size:110%}
+html{font-size:clamp(110%,calc(110% + (100vw - 480px) * 0.00503),140%)}
 /* Colours. Light values first; html.dark overrides them (set by /legal/theme.js). */
 :root{--navy:#102a43;--heading:#102a43;--orange:#ea580c;--link:#ea580c;--ink:#334155;--muted:#64748b;--line:#e2e8f0;--bg:#f8fafc;--card:#fff}
 html.dark{color-scheme:dark;--navy:#0d1f35;--heading:#f1f5f9;--link:#fb923c;--ink:#cbd5e1;--muted:#a3b3c7;--line:#263f5c;--bg:#0a1727;--card:#10233a}

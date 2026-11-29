@@ -51,48 +51,17 @@
       name="twitter:description"
       content="Turn your potential into practical skills. Structured 12-month apprenticeships and 3-to-6 month professional mentorships for university and college students."
     />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "EducationalOccupationalProgram",
-        "name": "Your Career Launch Platform Apprenticeship & Mentorship",
-        "description": "Structured development pathways for university and college students in Software Engineering and Human Resources.",
-        "provider": {
-          "@type": "Organization",
-          "name": "Your Career Launch Platform"
-        },
-        "educationalProgramMode": "Online",
-        "offers": [
-          {
-            "@type": "Offer",
-            "name": "Apprenticeship Programme",
-            "price": "97",
-            "priceCurrency": "USD",
-            "category": "12-month subscription"
-          },
-          {
-            "@type": "Offer",
-            "name": "Professional Mentorship 3-Month",
-            "price": "247",
-            "priceCurrency": "USD",
-            "category": "3-month subscription"
-          },
-          {
-            "@type": "Offer",
-            "name": "Professional Mentorship 6-Month",
-            "price": "197",
-            "priceCurrency": "USD",
-            "category": "6-month subscription"
-          }
-        ]
-      }
-    </script>
+    <!-- SEO: canonical link, share image and structured data are filled in here when the site
+         is built. See vite-seo.ts (do not delete the next line). -->
+    <!--seo:head-->
   </head>
 
   <body
     class="bg-soft text-body antialiased selection:bg-accent/15 selection:text-accent-ink"
   >
     <div id="root"></div>
+    <!-- Plain-text version of the page for crawlers that do not run JavaScript (filled in by vite-seo.ts). -->
+    <!--seo:noscript-->
     <script type="module" src="/src/main.tsx"></script>
     <!-- Verloop chatbot -->
     <script>
@@ -112,6 +81,16 @@
       Verloop(function () {
         this.setRecipe("b32a5c14-02e4-467a-b4fd-26b4728be18b");
       });
+    </script>
+    <script type="text/javascript">
+      !(function (e, t) {
+        (((e = t.createElement("script")).src =
+          "https://cdn.convertbox.com/convertbox/js/embed.js"),
+          (e.id = "app-convertbox-script"),
+          (e.async = true),
+          (e.dataset.uuid = "77282bca-2928-4cd9-8675-ce2e6ff7c23e"),
+          document.getElementsByTagName("head")[0].appendChild(e));
+      })(window, document);
     </script>
   </body>
 </html>

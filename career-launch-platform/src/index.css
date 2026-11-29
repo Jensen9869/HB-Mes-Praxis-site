@@ -41,17 +41,35 @@
   --color-sky-ink: #0284c7;
   --color-sky-ink-strong: #0369a1;
 
+  /* Screen-size steps (sm: md: lg: xl: 2xl:). Because the text is larger than
+     normal, each layout needs a wider screen than Tailwind's defaults
+     (640 / 768 / 1024 / 1280 / 1536px). These are the defaults multiplied by
+     the text size at that width, so every layout keeps its proportions. */
+  --breakpoint-sm: 47.5rem;    /*  760px */
+  --breakpoint-md: 60rem;      /*  960px */
+  --breakpoint-lg: 89.625rem;  /* 1434px */
+  --breakpoint-xl: 112rem;     /* 1792px */
+  --breakpoint-2xl: 134.5rem;  /* 2152px */
+
   /* Destructive buttons */
   --color-danger: oklch(58.6% 0.253 17.585);
   --color-danger-hover: oklch(51.4% 0.222 16.935);
 }
 
 /* ── Text size for the whole site (home page, portal, admin) ──────────────────
-   100% = the browser's normal size (16px). 110% makes all text, and the spacing
-   around it, 10% larger. Change this one number to make everything bigger or smaller.
-   The legal pages have the same setting at the top of public/legal/legal.css. */
+   100% = the browser's normal size (16px). Text, and the spacing around it,
+   is 110% on a phone and grows smoothly with the screen up to 140% on a
+   laptop / desktop (reached at 1434px wide).
+
+     phone (up to 480px wide) ........ 110%
+     tablet (about 800px) ............ about 120%
+     laptop / desktop (1434px +) ..... 140%
+
+   If you change 110% or 140%, the screen widths in the "Screen-size steps"
+   block below must be recalculated too (and public/legal/legal.css uses the
+   same line) — otherwise the layout switches at the wrong widths. */
 html {
-  font-size: 110%;
+  font-size: clamp(110%, calc(110% + (100vw - 480px) * 0.00503), 140%);
 }
 /* The few fixed-size small labels follow the setting above too. */
 .text-\[10px\] { font-size: 0.625rem; }
