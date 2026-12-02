@@ -14,7 +14,8 @@ import { sendEmail } from "./email";
 
 type Bindings = Env & { CONVERTBOX_WEBHOOK_KEY: string };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const clean = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+const clean = (v: unknown, max = 200) =>
+  typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
 
 /** Compare two secrets without leaking, through timing, how much of a guess was right. */
 function sameSecret(a: string, b: string) {
@@ -30,7 +31,8 @@ function sameSecret(a: string, b: string) {
  * protection on birthdaymessaging.io blocks it; subscribers must not see that address.)
  */
 const API_ORIGIN = "https://api.praxis.birthdaymessaging.io";
-export const unsubscribeUrl = (token: string) => `${API_ORIGIN}/api/unsubscribe?t=${token}`;
+export const unsubscribeUrl = (token: string) =>
+  `${API_ORIGIN}/api/unsubscribe?t=${token}`;
 
 // ── Public routes: the ConvertBox webhook and the unsubscribe page ──────────────
 export const subscribersPublic = new Hono<{ Bindings: Bindings }>();
@@ -41,14 +43,22 @@ export const subscribersPublic = new Hono<{ Bindings: Bindings }>();
  * Body: { email, first_name?, last_name?, convertbox_name?, "$referer"?, … }
  */
 subscribersPublic.post("/webhooks/convertbox", async (c) => {
-  if (!sameSecret(c.req.query("key") ?? "", c.env.CONVERTBOX_WEBHOOK_KEY ?? "")) {
+  if (
+    !sameSecret(c.req.query("key") ?? "", c.env.CONVERTBOX_WEBHOOK_KEY ?? "")
+  ) {
     return c.json({ error: "unauthorised" }, 401);
   }
-  const b = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
-  const email = String(b.email ?? "").trim().toLowerCase();
-  if (!EMAIL_RE.test(email) || email.length > 254) return c.json({ error: "valid email required" }, 400);
+  const b = await c.req
+    .json<Record<string, unknown>>()
+    .catch(() => ({}) as Record<string, unknown>);
+  const email = String(b.email ?? "")
+    .trim()
+    .toLowerCase();
+  if (!EMAIL_RE.test(email) || email.length > 254)
+    return c.json({ error: "valid email required" }, 400);
   // The "Send test" button in ConvertBox posts a made-up contact: accept it, store nothing.
-  if (email.endsWith("@convertbox.com")) return c.json({ ok: true, test: true });
+  if (email.endsWith("@convertbox.com"))
+    return c.json({ ok: true, test: true });
 
   const db = c.env.career_launch_db;
   /** Confirmation email with their unsubscribe link. Sent in the background so ConvertBox is not kept waiting. */
@@ -57,14 +67,24 @@ subscribersPublic.post("/webhooks/convertbox", async (c) => {
       sendEmail(c.env, {
         to: email,
         subject: "You're subscribed — Career Launch Platform",
-        html: subscribedEmail({ firstName, unsubscribeLink: unsubscribeUrl(token) }),
+        html: subscribedEmail({
+          firstName,
+          unsubscribeLink: unsubscribeUrl(token),
+        }),
       }).catch((e) => console.error("subscribe confirmation email failed", e)),
     );
 
   const existing = await db
-    .prepare("SELECT id, status, token, first_name FROM subscribers WHERE email = ?")
+    .prepare(
+      "SELECT id, status, token, first_name FROM subscribers WHERE email = ?",
+    )
     .bind(email)
-    .first<{ id: string; status: string; token: string; first_name: string | null }>();
+    .first<{
+      id: string;
+      status: string;
+      token: string;
+      first_name: string | null;
+    }>();
   if (existing) {
     // Signing up again after unsubscribing is a fresh, deliberate opt-in.
     await db
@@ -75,13 +95,26 @@ subscribersPublic.post("/webhooks/convertbox", async (c) => {
       .bind(clean(b.first_name), clean(b.last_name), existing.id)
       .run();
     // Already subscribed → nothing new to tell them. Coming back after unsubscribing → confirm again.
-    if (existing.status === "unsubscribed") confirm(existing.token, clean(b.first_name) ?? existing.first_name);
+    if (existing.status === "unsubscribed")
+      confirm(existing.token, clean(b.first_name) ?? existing.first_name);
     return c.json({ ok: true, existing: true });
   }
-  const token = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
+  const token =
+    crypto.randomUUID().replace(/-/g, "") +
+    crypto.randomUUID().replace(/-/g, "");
   await db
-    .prepare("INSERT INTO subscribers (id, email, first_name, last_name, source, page, token) VALUES (?,?,?,?,?,?,?)")
-    .bind(crypto.randomUUID(), email, clean(b.first_name), clean(b.last_name), clean(b.convertbox_name), clean(b["$referer"], 500), token)
+    .prepare(
+      "INSERT INTO subscribers (id, email, first_name, last_name, source, page, token) VALUES (?,?,?,?,?,?,?)",
+    )
+    .bind(
+      crypto.randomUUID(),
+      email,
+      clean(b.first_name),
+      clean(b.last_name),
+      clean(b.convertbox_name),
+      clean(b["$referer"], 500),
+      token,
+    )
     .run();
   confirm(token, clean(b.first_name));
   return c.json({ ok: true }, 201);
@@ -100,9 +133,12 @@ const page = (title: string, body: string) => `<!doctype html>
   a{color:#0369a1} .muted{color:#64748b;font-size:.9rem;margin-top:1.25rem}
 </style></head><body><main>${body}</main></body></html>`;
 
-const invalidLink = page("Link not recognised", `<h1>This link is not recognised</h1>
+const invalidLink = page(
+  "Link not recognised",
+  `<h1>This link is not recognised</h1>
 <p>It may have been copied incompletely. To unsubscribe, email
-<a href="mailto:support@birthdaymessaging.io">support@birthdaymessaging.io</a> from the address you subscribed with.</p>`);
+<a href="mailto:support@birthdaymessaging.io">support@birthdaymessaging.io</a> from the address you subscribed with.</p>`,
+);
 
 /** The page behind the "Unsubscribe" link in the website footer: type your email, press the button. */
 const emailForm = (error = "") =>
@@ -121,17 +157,25 @@ ${error ? `<p style="color:#b91c1c">${esc(error)}</p>` : ""}
 
 async function unsubscribeByEmail(c: any) {
   const form = await c.req.parseBody().catch(() => ({}));
-  const email = String(form.email ?? "").trim().toLowerCase();
-  if (!EMAIL_RE.test(email) || email.length > 254) return c.html(emailForm("Please enter a valid email address."), 400);
+  const email = String(form.email ?? "")
+    .trim()
+    .toLowerCase();
+  if (!EMAIL_RE.test(email) || email.length > 254)
+    return c.html(emailForm("Please enter a valid email address."), 400);
   await c.env.career_launch_db
-    .prepare("UPDATE subscribers SET status = 'unsubscribed', unsubscribed_at = datetime('now'), unsubscribed_by = 'subscriber' WHERE email = ? AND status = 'subscribed'")
+    .prepare(
+      "UPDATE subscribers SET status = 'unsubscribed', unsubscribed_at = datetime('now'), unsubscribed_by = 'subscriber' WHERE email = ? AND status = 'subscribed'",
+    )
     .bind(email)
     .run();
   // Same answer whether or not the address was on the list, so the page cannot be used to find out who subscribed.
   return c.html(
-    page("Unsubscribed", `<h1>You have been unsubscribed</h1>
+    page(
+      "Unsubscribed",
+      `<h1>You have been unsubscribed</h1>
 <p>If <strong>${esc(email)}</strong> was on our list, it has been removed and will not receive any more newsletter emails.</p>
-<p class="muted">Unsubscribed by mistake? Subscribe again any time on <a href="https://praxis.birthdaymessaging.io">praxis.birthdaymessaging.io</a>.</p>`),
+<p class="muted">Unsubscribed by mistake? Subscribe again any time on <a href="https://praxis.birthdaymessaging.io">praxis.birthdaymessaging.io</a>.</p>`,
+    ),
   );
 }
 
@@ -143,11 +187,19 @@ subscribersPublic.get("/unsubscribe", async (c) => {
   const token = c.req.query("t") ?? "";
   if (!token) return c.html(emailForm());
   const sub = token
-    ? await c.env.career_launch_db.prepare("SELECT email, status FROM subscribers WHERE token = ?").bind(token).first<{ email: string; status: string }>()
+    ? await c.env.career_launch_db
+        .prepare("SELECT email, status FROM subscribers WHERE token = ?")
+        .bind(token)
+        .first<{ email: string; status: string }>()
     : null;
   if (!sub) return c.html(invalidLink, 404);
   if (sub.status === "unsubscribed") {
-    return c.html(page("Unsubscribed", `<h1>You are unsubscribed</h1><p><strong>${esc(sub.email)}</strong> will not receive any more emails from us.</p>`));
+    return c.html(
+      page(
+        "Unsubscribed",
+        `<h1>You are unsubscribed</h1><p><strong>${esc(sub.email)}</strong> will not receive any more emails from us.</p>`,
+      ),
+    );
   }
   return c.html(
     page(
@@ -165,17 +217,25 @@ subscribersPublic.post("/unsubscribe", async (c) => {
   const token = c.req.query("t") ?? "";
   if (!token) return unsubscribeByEmail(c);
   const sub = token
-    ? await c.env.career_launch_db.prepare("SELECT id, email FROM subscribers WHERE token = ?").bind(token).first<{ id: string; email: string }>()
+    ? await c.env.career_launch_db
+        .prepare("SELECT id, email FROM subscribers WHERE token = ?")
+        .bind(token)
+        .first<{ id: string; email: string }>()
     : null;
   if (!sub) return c.html(invalidLink, 404);
   await c.env.career_launch_db
-    .prepare("UPDATE subscribers SET status = 'unsubscribed', unsubscribed_at = datetime('now'), unsubscribed_by = 'subscriber' WHERE id = ? AND status = 'subscribed'")
+    .prepare(
+      "UPDATE subscribers SET status = 'unsubscribed', unsubscribed_at = datetime('now'), unsubscribed_by = 'subscriber' WHERE id = ? AND status = 'subscribed'",
+    )
     .bind(sub.id)
     .run();
   return c.html(
-    page("Unsubscribed", `<h1>You have been unsubscribed</h1>
+    page(
+      "Unsubscribed",
+      `<h1>You have been unsubscribed</h1>
 <p><strong>${esc(sub.email)}</strong> will not receive any more emails from us.</p>
-<p class="muted">Unsubscribed by mistake? Subscribe again any time on <a href="https://praxis.birthdaymessaging.io">praxis.birthdaymessaging.io</a>.</p>`),
+<p class="muted">Unsubscribed by mistake? Subscribe again any time on <a href="https://praxis.birthdaymessaging.io">praxis.birthdaymessaging.io</a>.</p>`,
+    ),
   );
 });
 
@@ -199,7 +259,9 @@ subscribersAdmin.get("/subscribers", async (c) => {
     args.push(status);
   }
   if (q) {
-    where.push("(email LIKE ? OR lower(COALESCE(first_name,'') || ' ' || COALESCE(last_name,'')) LIKE ?)");
+    where.push(
+      "(email LIKE ? OR lower(COALESCE(first_name,'') || ' ' || COALESCE(last_name,'')) LIKE ?)",
+    );
     args.push(`%${q}%`, `%${q}%`);
   }
   const rows = (
@@ -211,13 +273,18 @@ subscribersAdmin.get("/subscribers", async (c) => {
       .bind(...args)
       .all()
   ).results;
-  const counts = (await db.prepare("SELECT status, COUNT(*) AS n FROM subscribers GROUP BY status").all<{ status: string; n: number }>()).results;
+  const counts = (
+    await db
+      .prepare("SELECT status, COUNT(*) AS n FROM subscribers GROUP BY status")
+      .all<{ status: string; n: number }>()
+  ).results;
   return c.json({ rows, counts });
 });
 
 subscribersAdmin.post("/subscribers/:id/status", async (c) => {
   const { status } = await c.req.json<{ status: string }>();
-  if (status !== "subscribed" && status !== "unsubscribed") return c.json({ error: "invalid status" }, 400);
+  if (status !== "subscribed" && status !== "unsubscribed")
+    return c.json({ error: "invalid status" }, 400);
   const res = await c.env.career_launch_db
     .prepare(
       status === "unsubscribed"
@@ -232,7 +299,10 @@ subscribersAdmin.post("/subscribers/:id/status", async (c) => {
 
 /** Erase a subscriber completely (e.g. a privacy / "delete my data" request). */
 subscribersAdmin.delete("/subscribers/:id", async (c) => {
-  const res = await c.env.career_launch_db.prepare("DELETE FROM subscribers WHERE id = ?").bind(c.req.param("id")).run();
+  const res = await c.env.career_launch_db
+    .prepare("DELETE FROM subscribers WHERE id = ?")
+    .bind(c.req.param("id"))
+    .run();
   if (!res.meta.changes) return c.json({ error: "not found" }, 404);
   return c.json({ ok: true });
 });
@@ -241,12 +311,28 @@ subscribersAdmin.delete("/subscribers/:id", async (c) => {
 subscribersAdmin.get("/subscribers.csv", async (c) => {
   const rows = (
     await c.env.career_launch_db
-      .prepare("SELECT email, first_name, last_name, source, created_at, token FROM subscribers WHERE status = 'subscribed' ORDER BY created_at DESC")
+      .prepare(
+        "SELECT email, first_name, last_name, source, created_at, token FROM subscribers WHERE status = 'subscribed' ORDER BY created_at DESC",
+      )
       .all<any>()
   ).results;
   const csv = [
     "email,first_name,last_name,source,subscribed,unsubscribe_link",
-    ...rows.map((r: any) => [r.email, r.first_name, r.last_name, r.source, r.created_at, unsubscribeUrl(r.token)].map(csvCell).join(",")),
+    ...rows.map((r: any) =>
+      [
+        r.email,
+        r.first_name,
+        r.last_name,
+        r.source,
+        r.created_at,
+        unsubscribeUrl(r.token),
+      ]
+        .map(csvCell)
+        .join(","),
+    ),
   ].join("\n");
-  return c.body(csv, 200, { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=subscribers.csv" });
+  return c.body(csv, 200, {
+    "Content-Type": "text/csv",
+    "Content-Disposition": "attachment; filename=subscribers.csv",
+  });
 });

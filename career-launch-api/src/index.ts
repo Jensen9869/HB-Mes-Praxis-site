@@ -155,9 +155,17 @@ app.post("/api/enrolment", async (c) => {
   };
 
   let user = await db
-    .prepare("SELECT id FROM users WHERE lower(email) = ? ORDER BY created_at LIMIT 1")
+    .prepare("SELECT id, full_name FROM users WHERE lower(email) = ? ORDER BY created_at LIMIT 1")
     .bind(b.email)
-    .first<{ id: string }>();
+    .first<{ id: string; full_name?: string }>();
+
+  if (user && !user.full_name) {
+    // Account created by signing in before enrolling: it has no name yet → take it from this form.
+    await db
+      .prepare("UPDATE users SET full_name = ?, institution = COALESCE(institution, ?), graduation_year = COALESCE(graduation_year, ?) WHERE id = ?")
+      .bind(b.fullName, b.institution ?? null, b.graduationYear ?? null, user.id)
+      .run();
+  }
 
   if (!user) {
     user = { id: crypto.randomUUID() };
@@ -188,8 +196,9 @@ app.post("/api/enrolment", async (c) => {
 
   const enrolmentId = crypto.randomUUID();
   await db
-    .prepare("INSERT INTO enrolments (id, user_id, programme, track, billing) VALUES (?,?,?,?,?)")
-    .bind(enrolmentId, user.id, b.programme, b.track ?? null, billing)
+    // Human Resources track = the HR path. Everyone else chooses their path in the portal.
+    .prepare("INSERT INTO enrolments (id, user_id, programme, track, billing, path) VALUES (?,?,?,?,?,?)")
+    .bind(enrolmentId, user.id, b.programme, b.track ?? null, billing, b.track === "hr" ? "hr" : null)
     .run();
 
   await sendApplicationEmail(enrolmentId);
@@ -199,6 +208,7 @@ app.post("/api/enrolment", async (c) => {
 app.post("/api/auth/magic-link", async (c) => {
   const email = normEmail((await c.req.json<{ email: string }>()).email);
   if (!email) return c.json({ error: "email required" }, 400);
+  if (!EMAIL_RE.test(email) || email.length > 254) return c.json({ error: "Please enter a valid email address" }, 400);
 
   const db = c.env.career_launch_db;
   const user = await db
@@ -206,24 +216,23 @@ app.post("/api/auth/magic-link", async (c) => {
     .bind(email)
     .first<{ id: string; full_name: string; email: string }>();
 
+  const token = randomToken();
+  const expires = new Date(Date.now() + 15 * 60 * 1000).toISOString();
   if (user) {
-    const token = randomToken();
-    const expires = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-    await db
-      .prepare("INSERT INTO login_tokens (token, user_id, expires_at) VALUES (?, ?, ?)")
-      .bind(token, user.id, expires)
-      .run();
+    await db.prepare("INSERT INTO login_tokens (token, user_id, expires_at) VALUES (?, ?, ?)").bind(token, user.id, expires).run();
+  } else {
+    // Not enrolled yet: anyone may sign in. Their account is created when they click the link.
+    await db.prepare("INSERT INTO signup_tokens (token, email, expires_at) VALUES (?, ?, ?)").bind(token, email, expires).run();
+  }
 
-    const link = `${APP_URL}/api/auth/verify?token=${token}`;
-    try {
-      await sendEmail(c.env, {
-        to: user.email,
-        subject: "Your sign-in link — Career Launch Platform",
-        html: magicLinkEmail({ fullName: user.full_name, link }),
-      });
-    } catch (err) {
-      console.error("magic link email failed", err);
-    }
+  try {
+    await sendEmail(c.env, {
+      to: user?.email ?? email,
+      subject: "Your sign-in link — Career Launch Platform",
+      html: magicLinkEmail({ fullName: user?.full_name ?? "", link: `${APP_URL}/api/auth/verify?token=${token}` }),
+    });
+  } catch (err) {
+    console.error("magic link email failed", err);
   }
   return c.json({ ok: true });
 });
@@ -234,18 +243,40 @@ app.get("/api/auth/verify", async (c) => {
   if (!token) return c.text("Missing token", 400);
 
   const db = c.env.career_launch_db;
+  const live = (r: { expires_at: string; used: number } | null) => !!r && !r.used && new Date(r.expires_at) >= new Date();
+  let userId: string | null = null;
+
   const row = await db
     .prepare("SELECT user_id, expires_at, used FROM login_tokens WHERE token = ?")
     .bind(token)
     .first<{ user_id: string; expires_at: string; used: number }>();
 
-  if (!row || row.used || new Date(row.expires_at) < new Date()) {
-    return c.redirect(`${SITE_URL}/portal?error=expired`);
+  if (row) {
+    if (!live(row)) return c.redirect(`${SITE_URL}/portal?error=expired`);
+    await db.prepare("UPDATE login_tokens SET used = 1 WHERE token = ?").bind(token).run();
+    userId = row.user_id;
+  } else {
+    // A link sent to an email that had no account when it was requested.
+    const signup = await db
+      .prepare("SELECT email, expires_at, used FROM signup_tokens WHERE token = ?")
+      .bind(token)
+      .first<{ email: string; expires_at: string; used: number }>();
+    if (!live(signup)) return c.redirect(`${SITE_URL}/portal?error=expired`);
+    await db.prepare("UPDATE signup_tokens SET used = 1 WHERE token = ?").bind(token).run();
+
+    // They may have enrolled between asking for the link and clicking it → use that account.
+    const existing = await db
+      .prepare("SELECT id FROM users WHERE lower(email) = ? ORDER BY created_at LIMIT 1")
+      .bind(signup!.email)
+      .first<{ id: string }>();
+    userId = existing?.id ?? crypto.randomUUID();
+    if (!existing) {
+      // The name is empty until they add it in the portal or fill in the enrolment form.
+      await db.prepare("INSERT INTO users (id, email, full_name) VALUES (?, ?, '')").bind(userId, signup!.email).run();
+    }
   }
 
-  await db.prepare("UPDATE login_tokens SET used = 1 WHERE token = ?").bind(token).run();
-
-  const session = await createSession(c.env.SESSION_SECRET, row.user_id);
+  const session = await createSession(c.env.SESSION_SECRET, userId);
   setCookie(c, "session", session, {
     httpOnly: true,
     secure: true,
@@ -253,7 +284,7 @@ app.get("/api/auth/verify", async (c) => {
     path: "/",
     maxAge: 60 * 60 * 24 * 7,
   });
-    deleteCookie(c, "admin_session", { path: "/api/admin", secure: true, sameSite: "Lax" }); // drop any admin session
+  deleteCookie(c, "admin_session", { path: "/api/admin", secure: true, sameSite: "Lax" }); // drop any admin session
   return c.redirect(`${SITE_URL}/portal`);
 });
 

@@ -9,6 +9,7 @@ import { sendEmail } from "./email";
 import { statusEmail, customEmail, mentorAssignedEmail, apprenticeAssignedEmail } from "./email-templates";
 import { STATUSES, STATUS_LABEL, TRACK_LABEL, programmeLabel, type Status } from "./labels";
 import { subscribersAdmin } from "./subscribers";
+import { pathsAdmin } from "./paths";
 
 export const admin = new Hono<{ Bindings: Env }>();
 
@@ -26,6 +27,8 @@ admin.use("*", async (c, next) => {
 
 // Subscribers (ConvertBox pop-up sign-ups). Mounted here, after the check above, so it is admin-only.
 admin.route("/", subscribersAdmin);
+// Learning paths (approve / decline changes) and course sessions.
+admin.route("/", pathsAdmin);
 
 admin.post("/login", async (c) => {
   const { password } = await c.req.json<{ password?: string }>();
@@ -64,13 +67,14 @@ admin.get("/enrolments", async (c) => {
     where.push("e.status = ?");
     binds.push(status);
   }
+  if (c.req.query("pathRequest")) where.push("e.path_requested IS NOT NULL"); // path changes waiting for approval
   if (q) {
     where.push("(u.full_name LIKE ? OR u.email LIKE ? OR u.institution LIKE ?)");
     binds.push(`%${q}%`, `%${q}%`, `%${q}%`);
   }
   const sql = `
     SELECT e.id, e.programme, e.track, e.status, e.billing, e.created_at, e.approved_at,
-           e.provider_subscription_id, e.user_id,
+           e.provider_subscription_id, e.user_id, e.path, e.path_requested,
            u.full_name, u.email, u.institution, u.graduation_year,
            (SELECT COUNT(*) FROM payments p WHERE p.enrolment_id = e.id AND p.status != 'refunded') AS paid_count,
            (SELECT COALESCE(SUM(amount - refunded_amount),0) FROM payments p WHERE p.enrolment_id = e.id) AS paid_total
@@ -85,7 +89,10 @@ admin.get("/enrolments", async (c) => {
       .all<{ status: string; n: number }>()
   ).results;
 
-  return c.json({ rows, counts });
+  const pathRequests =
+    (await db.prepare("SELECT COUNT(*) AS n FROM enrolments WHERE path_requested IS NOT NULL").first<{ n: number }>())?.n ?? 0;
+
+  return c.json({ rows, counts, pathRequests });
 });
 
 // ── Detail ────────────────────────────────────────────────────────────────
@@ -456,16 +463,16 @@ admin.get("/export.csv", async (c) => {
   const rows = (
     await c.env.career_launch_db
       .prepare(
-        `SELECT u.full_name, u.email, u.institution, u.graduation_year, e.programme, e.track, e.billing, e.status, e.created_at,
+        `SELECT u.full_name, u.email, u.institution, u.graduation_year, e.programme, e.track, e.path, e.billing, e.status, e.created_at,
                 (SELECT COALESCE(SUM(amount - refunded_amount),0) FROM payments p WHERE p.enrolment_id = e.id) AS paid_cents
          FROM enrolments e JOIN users u ON u.id = e.user_id ORDER BY e.created_at DESC`,
       )
       .all<any>()
   ).results;
   const csv = [
-    "name,email,institution,graduation_year,programme,track,billing,status,applied,paid_usd",
+    "name,email,institution,graduation_year,programme,track,path,billing,status,applied,paid_usd",
     ...rows.map((r: any) =>
-      [r.full_name, r.email, r.institution, r.graduation_year, r.programme, r.track, r.billing, r.status, r.created_at, (r.paid_cents / 100).toFixed(2)]
+      [r.full_name, r.email, r.institution, r.graduation_year, r.programme, r.track, r.path, r.billing, r.status, r.created_at, (r.paid_cents / 100).toFixed(2)]
         .map(csvCell)
         .join(","),
     ),

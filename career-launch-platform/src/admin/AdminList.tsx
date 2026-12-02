@@ -4,17 +4,19 @@ import { Search, Download, LogOut, ChevronRight } from "lucide-react";
 import { api, apiUrl } from "../lib/api";
 import { PortalShell, Card, Btn, inputCls, Spinner, ErrorBox } from "../components/PortalShell";
 import { StatusPill } from "../components/StatusPill";
-import { STATUSES, STATUS_LABEL, programmeLabel, trackLabel, fmtDate, money, type Status } from "../lib/labels";
+import { STATUSES, STATUS_LABEL, programmeLabel, trackLabel, fmtDate, money, type Status, pathLabel } from "../lib/labels";
 import { AdminTabs } from "./AdminTabs";
 
 type Row = {
   id: string; programme: string; track: string | null; status: Status; billing: string; created_at: string;
   full_name: string; email: string; institution: string | null; paid_count: number; paid_total: number;
+  path: string | null; path_requested: string | null;
 };
-type ListResponse = { rows: Row[]; counts: { status: string; n: number }[] };
+type ListResponse = { rows: Row[]; counts: { status: string; n: number }[]; pathRequests?: number };
 
 export default function AdminList({ onSignOut }: { onSignOut: () => void }) {
   const [status, setStatus] = useState<string>("");
+  const [pathRequests, setPathRequests] = useState(false); // only show path changes waiting for approval
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [data, setData] = useState<ListResponse | null>(null);
@@ -29,11 +31,12 @@ export default function AdminList({ onSignOut }: { onSignOut: () => void }) {
     setErr("");
     const params = new URLSearchParams();
     if (status) params.set("status", status);
+    if (pathRequests) params.set("pathRequest", "1");
     if (debouncedQ) params.set("q", debouncedQ);
     api<ListResponse>(`/api/admin/enrolments?${params}`)
       .then(setData)
       .catch((e) => setErr(e instanceof Error ? e.message : "Failed to load"));
-  }, [status, debouncedQ]);
+  }, [status, pathRequests, debouncedQ]);
 
   const signOut = async () => {
     await api("/api/admin/logout", { method: "POST" });
@@ -71,12 +74,18 @@ export default function AdminList({ onSignOut }: { onSignOut: () => void }) {
 
       {/* Status filter chips */}
       <div className="flex flex-wrap gap-2 mb-5">
-        <Chip active={status === ""} onClick={() => setStatus("")}>All <b>{total}</b></Chip>
+        <Chip active={status === "" && !pathRequests} onClick={() => { setStatus(""); setPathRequests(false); }}>All <b>{total}</b></Chip>
         {STATUSES.map((s) => (
-          <Chip key={s} active={status === s} onClick={() => setStatus(s)}>
+          <Chip key={s} active={status === s && !pathRequests} onClick={() => { setStatus(s); setPathRequests(false); }}>
             {STATUS_LABEL[s]} <b>{countOf(s)}</b>
           </Chip>
         ))}
+        {/* Students who asked to change path and are waiting for a decision */}
+        {((data?.pathRequests ?? 0) > 0 || pathRequests) && (
+          <Chip active={pathRequests} onClick={() => { setStatus(""); setPathRequests(true); }}>
+            <span className={pathRequests ? "" : "text-amber-700"}>Path change requests</span> <b>{data?.pathRequests ?? 0}</b>
+          </Chip>
+        )}
       </div>
 
       {err && <ErrorBox>{err}</ErrorBox>}
@@ -110,7 +119,14 @@ export default function AdminList({ onSignOut }: { onSignOut: () => void }) {
                     <td className="px-3 py-3 text-slate-600">{r.institution || "—"}</td>
                     <td className="px-3 py-3">
                       <div className="text-slate-800">{programmeLabel(r.programme)}</div>
-                      <div className="text-xs text-slate-500">{trackLabel(r.track)} · {r.billing === "upfront" ? "Upfront" : "Monthly"}</div>
+                      <div className="text-xs text-slate-500">
+                        {r.path ? pathLabel(r.path) : `${trackLabel(r.track)} · no path yet`} · {r.billing === "upfront" ? "Upfront" : "Monthly"}
+                      </div>
+                      {r.path_requested && (
+                        <div className="inline-block mt-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                          Wants {pathLabel(r.path_requested)}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3"><StatusPill status={r.status} /></td>
                     <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap">

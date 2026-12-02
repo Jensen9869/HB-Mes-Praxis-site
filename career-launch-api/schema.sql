@@ -25,7 +25,11 @@ CREATE TABLE IF NOT EXISTS enrolments (
     provider_subscription_id    TEXT,
     created_at                  TEXT    DEFAULT (datetime('now')),
     approved_at                 TEXT,
-    mentor_id                   TEXT    REFERENCES mentors(id)
+    mentor_id                   TEXT    REFERENCES mentors(id),
+    path                        TEXT,               -- frontend | backend | fullstack | hr
+    path_requested              TEXT,               -- change waiting for admin approval
+    path_requested_at           TEXT,
+    path_request_note           TEXT
 );
 CREATE INDEX IF NOT EXISTS enrolments_mentor ON enrolments(mentor_id);
 
@@ -53,6 +57,14 @@ CREATE TABLE IF NOT EXISTS admins (
 CREATE TABLE IF NOT EXISTS login_tokens (
     token           TEXT    PRIMARY KEY,
     user_id         TEXT    NOT NULL    REFERENCES users(id),
+    expires_at      TEXT    NOT NULL,
+    used            INTEGER DEFAULT 0
+);
+
+-- Sign-in links for emails that do not have an account yet (the account is created on click).
+CREATE TABLE IF NOT EXISTS signup_tokens (
+    token           TEXT    PRIMARY KEY,
+    email           TEXT    NOT NULL,
     expires_at      TEXT    NOT NULL,
     used            INTEGER DEFAULT 0
 );
@@ -112,3 +124,13 @@ CREATE TABLE IF NOT EXISTS subscribers (
     unsubscribed_by     TEXT
 );
 CREATE INDEX IF NOT EXISTS subscribers_status ON subscribers(status);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    id          TEXT    PRIMARY KEY,
+    path        TEXT    NOT NULL,           -- frontend | backend | fullstack | hr
+    title       TEXT,
+    starts_on   TEXT    NOT NULL,           -- YYYY-MM-DD
+    ends_on     TEXT    NOT NULL,           -- YYYY-MM-DD
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS sessions_path ON sessions(path, starts_on);

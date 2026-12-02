@@ -82,8 +82,8 @@ export const applicationEmail = (a: {
 export const magicLinkEmail = (a: { fullName: string; link: string }) =>
   layout(
     "Your one-time sign-in link",
-    "You received this because a sign-in link was requested for your account.",
-    p(`Hi ${esc(a.fullName)},`),
+    "You received this because a sign-in link was requested for this email address.",
+    p(a.fullName ? `Hi ${esc(a.fullName)},` : "Hi,"),
     button(a.link, "Click here to sign in"),
     p("This link works once and expires in 15 minutes."),
     p("If you did not request this, you can ignore this email."),

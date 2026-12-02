@@ -34,3 +34,23 @@ export const TRACK_LABEL: Record<string, string> = {
 };
 
 export const programmeLabel = (p: string) => PROGRAMME_LABELS[p] ?? p;
+
+/** Learning paths. Keep in sync with career-launch-platform/src/lib/labels.ts. */
+export const PATHS = ["frontend", "backend", "fullstack", "hr"] as const;
+export type Path = (typeof PATHS)[number];
+export const PATH_LABEL: Record<Path, string> = {
+  frontend: "Front-end Developer",
+  backend: "Back-end Developer",
+  fullstack: "Full-stack Developer",
+  hr: "Human Resources",
+};
+export const isPath = (v: unknown): v is Path => typeof v === "string" && (PATHS as readonly string[]).includes(v);
+export const pathLabel = (p?: string | null) => (isPath(p) ? PATH_LABEL[p] : "Not chosen yet");
+
+/**
+ * Paths a student may pick as their FIRST choice, from the track they enrolled on:
+ * Software Engineering → one of the three developer paths; Human Resources → HR;
+ * no track (mentorship, or "undecided") → any of the four.
+ */
+export const firstChoicePaths = (track?: string | null): readonly Path[] =>
+  track === "swe" ? ["frontend", "backend", "fullstack"] : track === "hr" ? ["hr"] : PATHS;

@@ -5,13 +5,15 @@ import { api, apiUrl } from "../lib/api";
 import { PortalShell, Card, Btn, Field, inputCls, Spinner, ErrorBox } from "../components/PortalShell";
 import { StatusPill } from "../components/StatusPill";
 import { PRICING, type PlanKey } from "../config/platformConfig";
-import { STATUSES, STATUS_LABEL, programmeLabel, trackLabel, billingLabel, fmtDate, money, type Status } from "../lib/labels";
+import { STATUSES, STATUS_LABEL, programmeLabel, trackLabel, billingLabel, fmtDate, money, type Status, PATHS, PATH_LABEL, pathLabel, isPath,
+} from "../lib/labels";
 
 type Detail = {
   enrolment: {
     id: string; user_id: string; programme: string; track: string | null; status: Status; billing: string;
     provider: string | null; provider_subscription_id: string | null; created_at: string; approved_at: string | null;
     full_name: string; email: string; institution: string | null; graduation_year: number | null; user_created_at: string;
+    path?: string | null; path_requested?: string | null; path_requested_at?: string | null; path_request_note?: string | null;
   };
   payments: {
     id: string; amount: number; currency: string; status: string; paid_at: string; provider_invoice_id: string;
@@ -75,6 +77,7 @@ export default function AdminDetail() {
               Refund them in PayPal; this page updates once PayPal confirms.
             </ErrorBox>
           )}
+          {e.path_requested && <PathRequestCard d={d} onChanged={(msg) => { load(); flash(msg, 4000); }} />}
           <StatusCard d={d} onChanged={(msg, warn) => { load(); flash(msg, warn ? 12000 : 2500); }} />
           <NotesCard d={d} onChanged={load} />
           <EmailCard d={d} onSent={() => { load(); flash("Email sent"); }} />
@@ -85,11 +88,119 @@ export default function AdminDetail() {
           <StudentCard d={d} onSaved={() => { load(); flash("Details saved"); }} />
           {e.programme === "apprenticeship" && <MentorCard d={d} onChanged={() => { load(); flash("Mentor updated"); }} />}
           {d.mentoring.length > 0 && <MentoringCard list={d.mentoring} />}
+          <PathCard d={d} onChanged={() => { load(); flash("Path updated"); }} />
           <EnrolmentInfo e={e} />
           <HistoryCard d={d} />
         </div>
       </div>
     </PortalShell>
+  );
+}
+
+/* ───────────────────────── Learning path ───────────────────────── */
+
+/** Shown at the top while a student's request to change path is waiting: approve or decline. */
+function PathRequestCard({ d, onChanged }: { d: Detail; onChanged: (message: string) => void }) {
+  const e = d.enrolment;
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+
+  const decide = async (action: "approve" | "decline") => {
+    setBusy(action);
+    setErr("");
+    try {
+      const res = await api<{ emailed: boolean }>(`/api/admin/enrolments/${e.id}/path`, { method: "POST", json: { action, message } });
+      onChanged(`Path change ${action === "approve" ? "approved" : "declined"}${res.emailed ? " — student emailed" : " — the email could NOT be sent, please tell the student"}`);
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : "Something went wrong");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <div className="rounded-2xl border border-amber-300 bg-amber-50 px-5 sm:px-6 py-5">
+      <h2 className="font-bold text-ink">Path change requested</h2>
+      <p className="text-sm text-slate-700 mt-1">
+        {e.full_name.split(" ")[0] || "The student"} asked to move from <strong>{pathLabel(e.path)}</strong> to{" "}
+        <strong>{pathLabel(e.path_requested)}</strong>{e.path_requested_at ? ` on ${fmtDate(e.path_requested_at, true)}` : ""}.
+        They stay on {pathLabel(e.path)} until you decide.
+      </p>
+      {e.path_request_note && (
+        <p className="text-sm text-slate-700 mt-2 bg-surface border border-amber-200 rounded-lg px-3 py-2 whitespace-pre-line">
+          <span className="block text-xs font-semibold text-slate-500 mb-0.5">Their reason</span>
+          {e.path_request_note}
+        </p>
+      )}
+      <div className="mt-3">
+        <Field label="Message to include in the email (optional)">
+          <textarea value={message} onChange={(ev) => setMessage(ev.target.value)} rows={2} maxLength={1000} className={inputCls} />
+        </Field>
+      </div>
+      {err && <p className="text-xs text-rose-600 mt-2">{err}</p>}
+      <div className="flex flex-wrap gap-2 mt-3">
+        <Btn size="sm" onClick={() => decide("approve")} disabled={!!busy}>{busy === "approve" ? "Approving…" : `Approve → ${pathLabel(e.path_requested)}`}</Btn>
+        <Btn size="sm" variant="ghost" onClick={() => decide("decline")} disabled={!!busy}>{busy === "decline" ? "Declining…" : "Decline"}</Btn>
+      </div>
+      <p className="text-xs text-slate-500 mt-2">The student is emailed either way.</p>
+    </div>
+  );
+}
+
+/** The student's path. Admin can set or change it directly (no email is sent for that). */
+function PathCard({ d, onChanged }: { d: Detail; onChanged: () => void }) {
+  const e = d.enrolment;
+  const [editing, setEditing] = useState(false);
+  const [path, setPath] = useState(isPath(e.path) ? e.path : "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const save = async () => {
+    if (!path) return setErr("Choose a path first.");
+    setBusy(true);
+    setErr("");
+    try {
+      await api(`/api/admin/enrolments/${e.id}/path`, { method: "POST", json: { action: "set", path } });
+      setEditing(false);
+      onChanged();
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card
+      title="Path"
+      action={
+        !editing && (
+          <button onClick={() => setEditing(true)} className="text-xs font-semibold text-accent-ink cursor-pointer">{e.path ? "Change" : "Set"}</button>
+        )
+      }
+    >
+      {editing ? (
+        <div className="space-y-3">
+          <select value={path} onChange={(ev) => setPath(ev.target.value)} className={inputCls} aria-label="Path">
+            <option value="">Choose a path…</option>
+            {PATHS.map((p) => <option key={p} value={p}>{PATH_LABEL[p]}</option>)}
+          </select>
+          {e.path_requested && <p className="text-xs text-amber-700">Saving here also closes the student's pending request, without emailing them.</p>}
+          {err && <p className="text-xs text-rose-600">{err}</p>}
+          <div className="flex gap-2">
+            <Btn size="sm" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Btn>
+            <Btn size="sm" variant="ghost" onClick={() => setEditing(false)}>Cancel</Btn>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p className={`text-sm font-semibold ${e.path ? "text-ink" : "text-slate-500"}`}>{e.path ? pathLabel(e.path) : "Not chosen yet"}</p>
+          {!e.path && <p className="text-xs text-slate-500 mt-1">The student chooses this in their portal. You can also set it here.</p>}
+          {e.path_requested && <p className="text-xs text-amber-700 mt-1">Asked to change to {pathLabel(e.path_requested)} — see the top of this page.</p>}
+        </>
+      )}
+    </Card>
   );
 }
 

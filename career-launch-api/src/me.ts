@@ -6,6 +6,7 @@ import { getCookie, deleteCookie } from "hono/cookie";
 import { readSession } from "./auth";
 import { esc } from "./email-templates";
 import { programmeLabel } from "./labels";
+import { pathsMe, currentAndUpcomingSessions } from "./paths";
 
 export const me = new Hono<{ Bindings: Env; Variables: { userId: string } }>();
 
@@ -26,9 +27,10 @@ me.get("/", async (c) => {
     .first();
   if (!user) return c.json({ error: "not signed in" }, 401);
 
-  const [enrolments, payments, updates, mentoring, mentorRow] = await Promise.all([
+  const [enrolments, payments, updates, mentoring, mentorRow, sessions] = await Promise.all([
     db.prepare(
       `SELECT e.id, e.programme, e.track, e.status, e.billing, e.created_at, e.approved_at,
+              e.path, e.path_requested, e.path_requested_at,
               m.full_name AS mentor_name, m.email AS mentor_email
        FROM enrolments e LEFT JOIN mentors m ON m.id = e.mentor_id AND m.active = 1
        WHERE e.user_id = ? ORDER BY e.created_at DESC`,
@@ -50,6 +52,7 @@ me.get("/", async (c) => {
        WHERE m.user_id = ? AND m.active = 1 ORDER BY u.full_name`,
     ).bind(userId).all(),
     db.prepare("SELECT id FROM mentors WHERE user_id = ? AND active = 1").bind(userId).first(),
+    currentAndUpcomingSessions(db), // for "in session now" / "next session starts …"
   ]);
 
   return c.json({
@@ -59,8 +62,13 @@ me.get("/", async (c) => {
     updates: updates.results,
     mentoring: mentoring.results,
     isMentor: Boolean(mentorRow),
+    sessions: sessions.results,
+    today: new Date().toISOString().slice(0, 10),
   });
 });
+
+// Choosing a path / asking to change it (see paths.ts).
+me.route("/", pathsMe);
 
 me.patch("/", async (c) => {
   const { fullName, institution, graduationYear } = await c.req.json<{
