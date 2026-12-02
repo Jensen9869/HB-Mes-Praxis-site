@@ -18,23 +18,33 @@ export const SignInModal: React.FC<SignInModalProps> = ({ isOpen, onClose }) => 
 
   // Once the magic link is clicked (in any tab), this tab moves to the portal.
   const goToPortal = useCallback(() => {
+    setIsSent(false);
+    setEmail("");
     onClose();
     navigate("/portal");
   }, [navigate, onClose]);
   useWaitForSignIn(isOpen && isSent, goToPortal);
+
+  // Closing clears the form, so the next open starts again (e.g. after a mistyped email).
+  const close = () => {
+    setIsSent(false);
+    setError("");
+    setEmail("");
+    onClose();
+  };
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError("Please provide a valid registered email address");
+      setError("Please enter a valid email address");
       return;
     }
     setError("");
     setIsSending(true);
     try {
-      await api("/api/auth/magic-link", { method: "POST", json: { email } });
+      await api("/api/auth/magic-link", { method: "POST", json: { email: email.trim() } });
       setIsSent(true);
     } catch {
       setError("Could not send the link. Please try again.");
@@ -54,9 +64,9 @@ export const SignInModal: React.FC<SignInModalProps> = ({ isOpen, onClose }) => 
         <div className="bg-navy text-white px-6 py-5 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <LogIn className="w-5 h-5 text-[#38bdf8]" />
-            <h2 id="signin-modal-title" className="text-lg font-bold">Student &amp; Applicant Portal</h2>
+            <h2 id="signin-modal-title" className="text-lg font-bold text-white">Student &amp; Applicant Portal</h2>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10" aria-label="Close Sign In modal">
+          <button type="button" onClick={close} className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-white/10" aria-label="Close Sign In modal">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -65,17 +75,18 @@ export const SignInModal: React.FC<SignInModalProps> = ({ isOpen, onClose }) => 
           {!isSent ? (
             <form onSubmit={handleSubmit} className="space-y-4">
               <p className="text-sm text-slate-600 leading-relaxed">
-                Enter the email you applied with and we'll send you a one-time sign-in link.
+                Enter your email and we'll send you a one-time sign-in link — no password needed. If you have already applied, use the email you applied with.
               </p>
               <div>
-                <label htmlFor="signin-email" className="block text-xs font-semibold text-slate-700 mb-1">Enrolled Email Address</label>
+                <label htmlFor="signin-email" className="block text-xs font-semibold text-slate-700 mb-1">Email Address</label>
                 <div className="relative">
                   <input
                     id="signin-email"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="student@university.edu"
+                    placeholder="you@example.com"
+                    autoComplete="email"
                     className="w-full pl-9 pr-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:border-accent focus:ring-1 focus:ring-accent"
                   />
                   <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -99,12 +110,18 @@ export const SignInModal: React.FC<SignInModalProps> = ({ isOpen, onClose }) => 
               </div>
               <h3 className="text-lg font-bold text-ink">Check your email</h3>
               <p className="text-xs text-slate-600 leading-relaxed">
-                If <strong>{email}</strong> has an enrolment with us, a one-time sign-in link is on its way. Click it and this page will take you to your portal automatically.
+                A one-time sign-in link is on its way to <strong>{email.trim()}</strong>. Click it and this page will take you to your portal automatically.
               </p>
+              <p className="text-xs text-slate-500">The link works once and expires in 15 minutes. Nothing after a minute or two? Check your spam folder.</p>
               <p className="text-xs text-slate-400 animate-pulse">Waiting for you to click the link…</p>
-              <button type="button" onClick={onClose} className="mt-2 px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg">
-                Close Window
-              </button>
+              <div className="flex flex-wrap justify-center gap-2 pt-1">
+                <button type="button" onClick={() => { setIsSent(false); setError(""); }} className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer">
+                  Use a different email
+                </button>
+                <button type="button" onClick={close} className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer">
+                  Close
+                </button>
+              </div>
             </div>
           )}
         </div>

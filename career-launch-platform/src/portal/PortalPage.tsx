@@ -51,7 +51,8 @@ export default function PortalPage() {
     setMe(null);
   };
 
-  const firstName = me.user.full_name.split(" ")[0];
+  const firstName = me.user.full_name.trim().split(" ")[0]; // empty for someone who signed in before enrolling
+  const isNew = !firstName && me.enrolments.length === 0;
 
   return (
     <PortalShell
@@ -64,8 +65,8 @@ export default function PortalPage() {
       }
     >
       <div className="mb-8">
-        <p className="text-xs font-bold tracking-wider text-accent-ink uppercase mb-1">Welcome back</p>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight">Hi {firstName}</h1>
+        <p className="text-xs font-bold tracking-wider text-accent-ink uppercase mb-1">{isNew ? "Welcome" : "Welcome back"}</p>
+        <h1 className="text-2xl sm:text-3xl font-extrabold text-ink tracking-tight">{firstName ? `Hi ${firstName}` : "Hi there"}</h1>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -155,7 +156,12 @@ function Enrolments({ me }: { me: Me }) {
   if (!me.enrolments.length)
     return (
       <Card title="My programmes">
-        <p className="text-sm text-slate-600">You have no enrolments yet. <a href="/#programmes" className="text-accent-ink font-semibold">Explore the programmes →</a></p>
+        <p className="text-sm text-slate-600">
+          You have not enrolled in a programme yet. When you do, your enrolment, payments and updates will appear here.
+        </p>
+        <a href="/#programmes" className="inline-flex items-center mt-3 px-4 py-2.5 text-sm font-semibold text-white bg-accent hover:bg-accent-hover rounded-lg transition-colors">
+          Explore the programmes →
+        </a>
       </Card>
     );
   return (
